@@ -1,6 +1,6 @@
-# Grammatik-Trainer
+# Deutsch-Trainer
 
-A personal German grammar trainer. Reviews are scheduled with FSRS (the vendored [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) library), and progress syncs between devices through a private GitHub Gist.
+A personal German trainer with two parts: **Grammatik** (grammar exercises) and **Wortschatz** (vocabulary). Reviews are scheduled with FSRS (the vendored [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) library), and progress syncs between devices through a private GitHub Gist.
 
 ## Run it locally
 
@@ -25,13 +25,29 @@ Question ids only need to be unique within their own file, because progress is s
 
 Optional fields for other correct answers: `accepted_answers` (on a cloze gap), `accepted_translations` and `accepted_replacements`.
 
+## Adding vocabulary
+
+1. Save the words as `data/vocab/<name>.json`, a JSON array like `data/vocab/starter.json`:
+   ```json
+   { "word_id": "w001", "german": "die Entscheidung", "english": "decision",
+     "plural": "die Entscheidungen", "word_type": "Nomen", "forms": "…",
+     "example": "…", "example_translation": "…", "notes": "markdown",
+     "accepted_answers": ["…"] }
+   ```
+   Only `word_id`, `german` and `english` are required. Write nouns with their article; it is checked. Put optional parts in brackets, e.g. `sich entscheiden (für)`, and both forms are accepted.
+2. Add it to `data/vocab.json`: `{ "id": "<name>", "title": "Readable title", "file": "vocab/<name>.json" }`
+3. Run `node tools/check-content.mjs`.
+
+Each word is one FSRS card (`w:<deck>/<word_id>`). The review shows the English and you type the German. A right word with a missing or wrong article counts as wrong, and the app tells you which article it should be.
+
 ## How scheduling works
 
 - **Cards:** a rule that is the first `target_rule` of 5 or more exercises gets one shared FSRS card. Each review shows a different sentence for it, the least recently seen one. Smaller rules get one card per exercise. If added lessons push a rule over 5, its new shared card starts from that rule's existing progress.
 - **Checking:** capitalisation, punctuation, hyphens, spacing and ß/ss are ignored. Letters are not, because umlauts and endings are grammar (*lässt*/*lasst*).
 - **Rating:** the app suggests Again if the answer is wrong, Hard if you used a hint, and Good otherwise. You can override it. Keys 1–4 pick a rating; Enter accepts the suggestion.
 - **Practise:** the Practise button on each rule runs through all of that rule's exercises without changing the schedule.
-- **Lessons:** you can switch whole lessons off on the home page.
+- **Lessons and decks:** you can switch whole lessons or decks off on their section page.
+- **Daily limits:** grammar and vocabulary each have their own new-cards-per-day setting.
 
 ## Sync
 

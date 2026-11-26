@@ -164,3 +164,18 @@ details summary { cursor: pointer; font-weight: 600; }
 .settings details + details { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .settings ol { padding-left: 20px; }
 a { color: var(--accent); }
+
+/* Start page and sections */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+@media (max-width: 480px) { .tiles { grid-template-columns: 1fr; } }
+.tile { display: flex; flex-direction: column; gap: 4px; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface-2); color: var(--text); text-decoration: none; }
+.tile:hover { border-color: var(--accent); }
+.tile-title { font-size: 22px; font-weight: 700; }
+.tile-count { margin-top: 8px; font-weight: 600; color: var(--muted); }
+.tile-count.has { color: var(--accent); }
+.crumb { margin: 0 0 12px; font-size: 14px; }
+.crumb a { text-decoration: none; }
+.word-prompt { font-size: 24px; font-weight: 600; margin: 4px 0 12px; }
+.word-main { font-size: 22px; margin: 4px 0; }
+.example { margin: 10px 0 0; }

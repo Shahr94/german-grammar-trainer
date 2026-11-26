@@ -1,8 +1,8 @@
-// Grammatik-Trainer: lessons from data/lessons.json, scheduled with FSRS (ts-fsrs), synced via a private GitHub Gist.
+// Deutsch-Trainer: Grammatik (data/lessons.json) and Wortschatz (data/vocab.json), scheduled with FSRS (ts-fsrs), synced via a private GitHub Gist.
 import { fsrs, generatorParameters, createEmptyCard, Rating } from './vendor/ts-fsrs.mjs';
 import {
   TYPES, RULE_CARD_MIN, MAX_LOGS, matches, stripPunct, findSpan, validateLesson, usableQuestions,
-  buildUnits, defaultStore, normalizeStore, mergeStores,
+  buildUnits, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord,
 } from './lib.js';
 
 const STORE_KEY = 'grammatik-trainer.v1';
@@ -21,12 +21,16 @@ let lessons = [];      // [{ id, title, count }]
 let questions = [];    // all usable questions, in content order
 let units = [];        // scheduling units (see lib.buildUnits)
 let warnings = [];
+let decks = [];        // [{ id, title, count }]
+let words = [];        // all usable vocabulary items
+let wordUnits = [];    // one FSRS card per word
+let vocabWarnings = [];
 let ruleLabels = {};
 let store;
 let scheduler;
-let session = null;    // { mode: 'review' | 'practice', done, correct, lastQ, queue?, rule? }
+let session = null;    // { sec, mode: 'review' | 'practice', done, correct, lastQ, queue?, rule?, title? }
 let current = null;    // { q, unit, phase, result, suggested, doCheck }
-let view = 'home';
+let view = 'start';
 let lastFocused = null;
 const openPanels = new Set(); // which <details> panels stay open across re-renders
 
@@ -78,26 +82,48 @@ function makeScheduler() {
   scheduler = fsrs(generatorParameters({ enable_fuzz: true, request_retention: Number(store.settings.retention) }));
 }
 
+/* ---------- sections ---------- */
+// Each section has its own cards, daily new limit and home page; settings and sync are shared.
+const SECTIONS = {
+  grammar: { id: 'grammar', title: 'Grammatik', sub: 'Grammar', hash: '#grammatik', units: () => units,
+    dayKey: () => today(), limit: () => store.settings.newPerDay, item: 'exercise' },
+  vocab: { id: 'vocab', title: 'Wortschatz', sub: 'Vocabulary', hash: '#wortschatz', units: () => wordUnits,
+    dayKey: () => `w:${today()}`, limit: () => store.settings.newWordsPerDay, item: 'word' },
+};
+const secOfLog = (l) => (String(l.unit || '').startsWith('w:') || l.kind === 'vocab' ? 'vocab' : 'grammar');
+
 /* ---------- scheduling ---------- */
 const enabled = (q) => !store.settings.disabledLessons.includes(q.lesson);
 const activeQs = (u) => u.questions.filter(enabled);
-const activeUnits = () => units.filter((u) => activeQs(u).length);
+const activeUnits = (sec) => sec.units().filter((u) => activeQs(u).length);
 const cardOf = (u) => store.cards[u.key];
 const dueTime = (u) => new Date(cardOf(u).due).getTime();
-const newToday = () => store.newByDay[today()] || 0;
-const newLeft = () => Math.max(0, Number(store.settings.newPerDay) - newToday());
-const unseenUnits = () => activeUnits().filter((u) => !cardOf(u));
-const dueUnits = (now = Date.now()) => activeUnits().filter((u) => cardOf(u) && dueTime(u) <= now).sort((a, b) => dueTime(a) - dueTime(b));
+const newToday = (sec) => store.newByDay[sec.dayKey()] || 0;
+const newLeft = (sec) => Math.max(0, Number(sec.limit()) - newToday(sec));
+const unseenUnits = (sec) => activeUnits(sec).filter((u) => !cardOf(u));
+const dueUnits = (sec, now = Date.now()) => activeUnits(sec).filter((u) => cardOf(u) && dueTime(u) <= now).sort((a, b) => dueTime(a) - dueTime(b));
 
-function pickUnit(excludeKey) {
+function pickUnit(sec, excludeKey) {
   const now = Date.now();
   const ok = (u) => u.key !== excludeKey;
-  const due = dueUnits(now).filter(ok);
+  const due = dueUnits(sec, now).filter(ok);
   if (due.length) return due[0];
-  if (newLeft() > 0) { const u = unseenUnits().filter(ok); if (u.length) return u[0]; }
+  if (newLeft(sec) > 0) { const u = unseenUnits(sec).filter(ok); if (u.length) return u[0]; }
   const ahead = now + LEARN_AHEAD_MIN * 60000;
-  return activeUnits().filter((u) => ok(u) && cardOf(u) && cardOf(u).state !== STATE_REVIEW && dueTime(u) <= ahead)
+  return activeUnits(sec).filter((u) => ok(u) && cardOf(u) && cardOf(u).state !== STATE_REVIEW && dueTime(u) <= ahead)
     .sort((a, b) => dueTime(a) - dueTime(b))[0] || null;
+}
+function sectionStats(sec) {
+  const now = Date.now();
+  const due = dueUnits(sec, now).length;
+  const fresh = Math.min(newLeft(sec), unseenUnits(sec).length);
+  const all = activeUnits(sec);
+  return {
+    due, fresh, total: all.length, started: all.filter(cardOf).length,
+    reviewsToday: store.logs.filter((l) => !l.practice && secOfLog(l) === sec.id && new Date(l.t).toLocaleDateString('sv-SE') === today()).length,
+    upcoming: all.filter(cardOf).map(dueTime).filter((t) => t > now).sort((a, b) => a - b)[0],
+    canStart: !!pickUnit(sec, null),
+  };
 }
 // For a rule card: the question seen least recently (random among ties), avoiding an immediate repeat.
 function pickQuestion(unit, avoidKey) {
@@ -109,7 +135,7 @@ function pickQuestion(unit, avoidKey) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 // A question's card: its own, or its rule's.
-const unitOfQuestion = (q) => units.find((u) => u.questions.includes(q));
+const unitOfQuestion = (q) => [...units, ...wordUnits].find((u) => u.questions.includes(q));
 
 function formatInterval(ms) {
   const m = ms / 60000;
@@ -122,35 +148,75 @@ function formatInterval(ms) {
   return `${(d / 365).toFixed(1).replace(/\.0$/, '')} y`;
 }
 
-/* ---------- home ---------- */
-function renderHome() {
-  view = 'home'; session = null; current = null;
-  meta.textContent = '';
-  const now = Date.now();
-  const due = dueUnits(now).length;
-  const fresh = Math.min(newLeft(), unseenUnits().length);
-  const started = activeUnits().filter(cardOf).length;
-  const reviewsToday = store.logs.filter((l) => !l.practice && new Date(l.t).toLocaleDateString('sv-SE') === today()).length;
-  const upcoming = activeUnits().filter(cardOf).map(dueTime).filter((t) => t > now).sort((a, b) => a - b)[0];
-  const canStart = !!pickUnit(null);
+/* ---------- navigation ---------- */
+// #grammatik, #wortschatz, or empty for the start page. A session adds a history entry, so the
+// phone's back button leaves it and returns to that section's page.
+function route() {
+  syncNow();
+  const h0 = location.hash.split('/')[0];
+  const sec = Object.values(SECTIONS).find((x) => x.hash === h0);
+  if (location.hash.includes('/')) history.replaceState(null, '', sec ? sec.hash : location.pathname);
+  sec ? renderSectionHome(sec) : renderStart();
+}
+function go(hash) {
+  if ((location.hash || '') === hash) route();
+  else if (hash) location.hash = hash;
+  else history.pushState(null, '', location.pathname), route();
+}
+function leaveSession() {
+  if (history.state?.session) history.back(); // hashchange → route()
+  else go(session?.sec.hash || '');
+}
+window.addEventListener('hashchange', route);
 
+/* ---------- start page ---------- */
+function renderStart() {
+  view = 'start'; session = null; current = null;
+  meta.textContent = '';
   put(app,
     h('section', { class: 'card' },
       h('h1', {}, 'Guten Tag!'),
-      h('p', { class: 'muted' }, `${questions.filter(enabled).length} exercises · ${activeUnits().length} FSRS cards · target retention ${Math.round(store.settings.retention * 100)}%`),
-      h('div', { class: 'stats' },
-        stat(due, 'due now'), stat(fresh, 'new today'), stat(`${started}/${activeUnits().length}`, 'cards started'), stat(reviewsToday, 'reviews today')),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn primary big', onclick: startReview, disabled: !canStart }, canStart ? `Start review (${due + fresh})` : 'All done for now'),
-        !canStart && upcoming ? h('span', { class: 'muted' }, `Next review in ${formatInterval(upcoming - now)}`) : null,
-        !canStart && unseenUnits().length ? h('span', { class: 'muted small' }, 'Daily new limit reached – raise it in Settings to learn more today, or practise a rule below.') : null)),
-    renderLessons(),
-    renderRuleTable(),
-    warnings.length ? h('section', { class: 'card' },
-      h('details', {}, h('summary', {}, `Content check: ${warnings.length} issue(s)`),
-        h('ul', { class: 'warnings' }, warnings.map((w) => h('li', {}, w))))) : null,
+      h('p', { class: 'muted' }, 'What do you want to practise?'),
+      h('div', { class: 'tiles' }, Object.values(SECTIONS).map(sectionTile))),
     renderSettings());
 }
+function sectionTile(sec) {
+  const st = sectionStats(sec);
+  const todo = st.due + st.fresh;
+  return h('a', { class: 'tile', href: sec.hash },
+    h('span', { class: 'tile-title' }, sec.title),
+    h('span', { class: 'muted small' }, sec.sub),
+    h('span', { class: `tile-count${todo ? ' has' : ''}` },
+      !st.total ? `No ${sec.item}s yet` : todo ? `${st.due} due · ${st.fresh} new` : 'All done for now'),
+    h('span', { class: 'muted small' }, st.total ? `${st.started}/${st.total} cards started` : ''));
+}
+
+/* ---------- section pages ---------- */
+function renderSectionHome(sec) {
+  view = sec.id; session = null; current = null;
+  meta.textContent = '';
+  const st = sectionStats(sec);
+  const intro = sec.id === 'grammar'
+    ? `${questions.filter(enabled).length} exercises · ${st.total} FSRS cards · target retention ${Math.round(store.settings.retention * 100)}%`
+    : `${words.filter(enabled).length} words · target retention ${Math.round(store.settings.retention * 100)}%`;
+  const warn = sec.id === 'grammar' ? warnings : vocabWarnings;
+  put(app,
+    h('p', { class: 'crumb' }, h('a', { href: '#' , onclick: (e) => { e.preventDefault(); go(''); } }, '← Start')),
+    h('section', { class: 'card' },
+      h('h1', {}, sec.title),
+      h('p', { class: 'muted' }, intro),
+      h('div', { class: 'stats' },
+        stat(st.due, 'due now'), stat(st.fresh, 'new today'), stat(`${st.started}/${st.total}`, 'cards started'), stat(st.reviewsToday, 'reviews today')),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary big', onclick: () => startReview(sec), disabled: !st.canStart }, st.canStart ? `Start review (${st.due + st.fresh})` : 'All done for now'),
+        !st.canStart && st.upcoming ? h('span', { class: 'muted' }, `Next review in ${formatInterval(st.upcoming - Date.now())}`) : null,
+        !st.canStart && unseenUnits(sec).length ? h('span', { class: 'muted small' }, `Daily new limit reached – raise it in Settings on the start page to learn more today, or use Practise below.`) : null)),
+    sec.id === 'grammar' ? [renderLessons(), renderRuleTable()] : renderDecks(),
+    warn.length ? h('section', { class: 'card' },
+      h('details', {}, h('summary', {}, `Content check: ${warn.length} issue(s)`),
+        h('ul', { class: 'warnings' }, warn.map((w) => h('li', {}, w))))) : null);
+}
+function rerender() { view in SECTIONS ? renderSectionHome(SECTIONS[view]) : renderStart(); }
 const stat = (v, label) => h('div', { class: 'stat' }, h('b', {}, v), h('span', {}, label));
 
 function renderLessons() {
@@ -163,7 +229,7 @@ function renderLessons() {
         const off = new Set(store.settings.disabledLessons);
         e.target.checked ? off.delete(l.id) : off.add(l.id);
         changeSettings({ disabledLessons: [...off] });
-        renderHome();
+        rerender();
       } }),
       h('span', {}, l.title), h('span', { class: 'muted small' }, `${l.count} exercises`))));
 }
@@ -203,23 +269,61 @@ function renderRuleTable() {
           h('td', { class: 'num' }, h('button', { class: 'btn tiny', onclick: () => startPractice(x.r) }, 'Practise'))))))));
 }
 
+function renderDecks() {
+  if (!decks.length) {
+    return h('section', { class: 'card' },
+      h('h2', {}, 'No vocabulary yet'),
+      h('p', { class: 'muted' }, 'Send Claude a word list (JSON or just a list) and it will be added as a deck here.'));
+  }
+  const now = new Date();
+  return h('section', { class: 'card' },
+    h('h2', {}, 'Decks'),
+    h('p', { class: 'muted small' }, 'You see the English and type the German – with the article for nouns. Recall = FSRS’s estimate you’d know a word right now (average of started words). Switched-off decks keep their progress. “Practise” goes through a whole deck without changing the schedule.'),
+    h('div', { style: 'overflow-x:auto' },
+      h('table', { class: 'rules' },
+        h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, 'Deck'), h('th', {}, 'Recall'), h('th', { class: 'num' }, 'Started'), h('th', {}))),
+        h('tbody', {}, decks.map((d) => {
+          const lessonId = `vocab:${d.id}`;
+          const us = wordUnits.filter((u) => u.questions[0].deck === d.id);
+          const started = us.filter(cardOf);
+          const recall = started.length ? started.reduce((t, u) => t + scheduler.get_retrievability(cardOf(u), now, false), 0) / started.length : null;
+          const on = !store.settings.disabledLessons.includes(lessonId);
+          return h('tr', {},
+            h('td', {}, h('input', { type: 'checkbox', checked: on, 'aria-label': `Include ${d.title}`, onchange: (e) => {
+              const off = new Set(store.settings.disabledLessons);
+              e.target.checked ? off.delete(lessonId) : off.add(lessonId);
+              changeSettings({ disabledLessons: [...off] });
+              rerender();
+            } })),
+            h('td', {}, d.title),
+            h('td', {}, recall == null ? h('span', { class: 'muted' }, '–')
+              : h('div', { class: `meter ${recall < 0.6 ? 'low' : recall < 0.85 ? 'mid' : ''}`, title: `${Math.round(recall * 100)}%` },
+                h('i', { style: `width:${Math.round(recall * 100)}%` }))),
+            h('td', { class: 'num' }, `${started.length}/${us.length}`),
+            h('td', { class: 'num' }, h('button', { class: 'btn tiny', disabled: !on, onclick: () => startDeckPractice(d) }, 'Practise')));
+        })))));
+}
+
 function renderSettings() {
   const fileInput = h('input', { type: 'file', accept: 'application/json', style: 'display:none', onchange: importProgress });
   return h('section', { class: 'card settings' },
     panel('sync', 'Sync between devices', renderSyncSettings()),
     panel('settings', 'Settings & backup',
-      h('label', {}, 'New cards per day',
+      h('label', {}, 'New grammar cards per day',
         h('input', { type: 'number', min: 0, max: 200, value: store.settings.newPerDay,
-          onchange: (e) => { changeSettings({ newPerDay: Math.max(0, Number(e.target.value) || 0) }); renderHome(); } })),
+          onchange: (e) => { changeSettings({ newPerDay: Math.max(0, Number(e.target.value) || 0) }); rerender(); } })),
+      h('label', {}, 'New words per day',
+        h('input', { type: 'number', min: 0, max: 500, value: store.settings.newWordsPerDay,
+          onchange: (e) => { changeSettings({ newWordsPerDay: Math.max(0, Number(e.target.value) || 0) }); rerender(); } })),
       h('label', {}, 'Target retention',
-        h('select', { onchange: (e) => { changeSettings({ retention: Number(e.target.value) }); renderHome(); } },
+        h('select', { onchange: (e) => { changeSettings({ retention: Number(e.target.value) }); rerender(); } },
           [0.8, 0.85, 0.9, 0.95].map((v) => h('option', { value: v, selected: Number(store.settings.retention) === v }, `${Math.round(v * 100)}%`)))),
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: exportProgress }, 'Export progress'),
         h('button', { class: 'btn', onclick: () => fileInput.click() }, 'Import progress'), fileInput,
         h('button', { class: 'btn', onclick: () => {
           if (confirm('Delete all progress on this device? (With sync on, other devices will bring it back – disconnect sync first to wipe it everywhere.)')) {
-            store = defaultStore(); save({ sync: false }); makeScheduler(); renderHome();
+            store = defaultStore(); save({ sync: false }); makeScheduler(); rerender();
           }
         } }, 'Reset progress'))));
 }
@@ -237,19 +341,24 @@ async function importProgress(e) {
     const data = JSON.parse(await e.target.files[0].text());
     if (!data || typeof data.cards !== 'object') throw new Error('not a progress file');
     store = mergeStores(store, data);
-    save(); makeScheduler(); renderHome();
+    save(); makeScheduler(); rerender();
   } catch (err) { alert(`Import failed: ${err.message}`); }
 }
 
 /* ---------- sessions ---------- */
-function startReview() {
-  session = { mode: 'review', done: 0, correct: 0, lastQ: null, lastUnit: null };
+function beginSession(s) {
+  session = { done: 0, correct: 0, lastQ: null, lastUnit: null, ...s };
+  history.pushState({ session: true }, '', `${s.sec.hash}/${s.mode}`);
   nextQuestion();
 }
+const startReview = (sec) => beginSession({ sec, mode: 'review' });
 function startPractice(rule) {
   const qs = questions.filter((q) => enabled(q) && q.target_rules.includes(rule));
-  session = { mode: 'practice', rule, done: 0, correct: 0, queue: shuffled(qs), total: qs.length };
-  nextQuestion();
+  beginSession({ sec: SECTIONS.grammar, mode: 'practice', title: ruleName(rule), queue: shuffled(qs), total: qs.length });
+}
+function startDeckPractice(d) {
+  const qs = words.filter((w) => w.deck === d.id);
+  beginSession({ sec: SECTIONS.vocab, mode: 'practice', title: d.title, queue: shuffled(qs), total: qs.length });
 }
 function nextQuestion() {
   view = 'session';
@@ -257,26 +366,26 @@ function nextQuestion() {
     const q = session.queue.shift();
     return q ? renderQuestion(q, null) : renderDone();
   }
-  const unit = pickUnit(session.lastUnit) || pickUnit(null);
+  const unit = pickUnit(session.sec, session.lastUnit) || pickUnit(session.sec, null);
   if (!unit) return renderDone();
   renderQuestion(pickQuestion(unit, session.lastQ), unit);
 }
 function updateMeta() {
   if (!session) return;
   if (session.mode === 'practice') meta.textContent = `Practice · ${session.done}/${session.total}`;
-  else meta.textContent = `${session.done} done · ${dueUnits().length + Math.min(newLeft(), unseenUnits().length)} left`;
+  else meta.textContent = `${session.done} done · ${dueUnits(session.sec).length + Math.min(newLeft(session.sec), unseenUnits(session.sec).length)} left`;
 }
 function renderDone() {
   current = null; view = 'done';
   meta.textContent = '';
   put(app, h('section', { class: 'card' },
     h('h1', {}, 'Fertig! 🎉'),
-    h('p', {}, `You did ${session.done} exercise(s) and got ${session.correct} right.`),
-    h('button', { class: 'btn primary', onclick: renderHome }, 'Back to overview')));
+    h('p', {}, `You did ${session.done} ${session.sec.item}(s) and got ${session.correct} right.`),
+    h('button', { class: 'btn primary', onclick: leaveSession }, `Back to ${session.sec.title}`)));
   syncNow();
 }
 
-const RENDERERS = { dynamic_cloze: renderCloze, micro_translation: renderTranslation, syntax_sorting: renderSorting, error_correction: renderErrorCorrection };
+const RENDERERS = { vocab: renderWord, dynamic_cloze: renderCloze, micro_translation: renderTranslation, syntax_sorting: renderSorting, error_correction: renderErrorCorrection };
 
 function renderQuestion(q, unit) {
   updateMeta();
@@ -299,14 +408,16 @@ function renderQuestion(q, unit) {
   }
   current.doCheck = doCheck;
 
-  const label = session.mode === 'practice' ? `practice: ${ruleName(session.rule)}`
+  const label = session.mode === 'practice' ? `practice: ${session.title}`
     : !cardOf(unit) ? 'new' : unit.kind === 'rule' ? 'review (rule card)' : 'review';
   put(app, h('section', { class: 'card' },
     h('div', { class: 'ex-head' },
-      h('div', {}, h('span', { class: 'tag type' }, TYPES[q.type]), q.target_rules.map((r) => h('span', { class: 'tag' }, ruleName(r)))),
-      h('span', { class: 'muted small' }, [q.difficulty_level, label].filter(Boolean).join(' · '))),
+      h('div', {}, h('span', { class: 'tag type' }, TYPES[q.type] || 'Wortschatz'),
+        q.target_rules.map((r) => h('span', { class: 'tag' }, ruleName(r))),
+        q.word?.word_type ? h('span', { class: 'tag' }, q.word.word_type) : null),
+      h('span', { class: 'muted small' }, [q.difficulty_level || q.word?.level, label].filter(Boolean).join(' · '))),
     body, keys,
-    h('div', { class: 'row' }, checkBtn, h('button', { class: 'btn ghost', onclick: () => { syncNow(); renderHome(); } }, 'Exit')),
+    h('div', { class: 'row' }, checkBtn, h('button', { class: 'btn ghost', onclick: leaveSession }, 'Exit')),
     feedback));
   ex.focus?.();
 }
@@ -318,7 +429,7 @@ function renderFeedback(q, unit, result) {
   const common = [
     verdict,
     result.solution ? h('div', { class: 'solution' }, result.solution) : null,
-    q.content.translation ? h('p', { class: 'translation' }, textWithBreaks(q.content.translation)) : null,
+    q.content?.translation ? h('p', { class: 'translation' }, textWithBreaks(q.content.translation)) : null,
     q.explanation_markdown ? h('div', { class: 'explanation', html: md(q.explanation_markdown) }) : null,
   ];
   if (session.mode === 'practice') {
@@ -352,7 +463,7 @@ function startingCard(unit, now) {
 function logResult(q, unit, rating, result, practice) {
   const now = new Date();
   store.lastShown[q.key] = now.getTime();
-  store.logs.push({ t: now.toISOString(), q: q.key, unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(practice ? { practice: true } : {}) });
+  store.logs.push({ t: now.toISOString(), q: q.key, unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(q.type === 'vocab' ? { kind: 'vocab' } : {}), ...(practice ? { practice: true } : {}) });
   if (store.logs.length > MAX_LOGS) store.logs.splice(0, store.logs.length - MAX_LOGS);
   session.done++;
   if (result.correct) session.correct++;
@@ -362,7 +473,7 @@ function rate(q, unit, rating, result) {
   if (!current || current.phase !== 'rate') return;
   current.phase = 'done';
   const now = new Date();
-  if (!cardOf(unit)) store.newByDay[today()] = newToday() + 1;
+  if (!cardOf(unit)) store.newByDay[session.sec.dayKey()] = newToday(session.sec) + 1;
   store.cards[unit.key] = scheduler.next(startingCard(unit, now), now, rating).card;
   logResult(q, unit, rating, result, false);
   session.lastUnit = unit.key;
@@ -409,6 +520,63 @@ function shuffled(arr) {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
+}
+
+function speak(text) {
+  if (!('speechSynthesis' in window)) return null;
+  return h('button', { class: 'btn tiny', type: 'button', title: 'Listen', onclick: () => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'de-DE';
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } }, '🔊');
+}
+function renderWord(q, body) {
+  const w = q.word;
+  const inp = textInput({ class: 'blank wide', 'aria-label': 'German word', placeholder: 'Type the German word…' });
+  let shown = 0;
+  let gaveUp = false;
+  // Hint: reveal the article and then one more letter per tap.
+  const target = w.german.replace(/\s*\([^)]*\)/g, '');
+  const art = (target.match(/^(der|die|das)\s+/i) || [''])[0];
+  const hintBtn = h('button', { class: 'btn tiny', type: 'button', onclick: () => {
+    shown = Math.min(shown + 1, Math.max(1, Math.floor((target.length - art.length) / 2)));
+    inp.placeholder = `${art}${target.slice(art.length, art.length + shown)}…`;
+    inp.focus();
+  } }, 'Hint');
+  const giveUpBtn = h('button', { class: 'btn tiny ghost', type: 'button', onclick: () => { gaveUp = true; current?.doCheck(); } }, 'I don’t know');
+  add(body,
+    h('p', { class: 'instruction' }, 'What is it in German?' + (/^(der|die|das)\s/i.test(w.german) ? ' Include the article.' : '')),
+    h('p', { class: 'word-prompt' }, w.english),
+    w.hint ? h('p', { class: 'muted small' }, w.hint) : null,
+    inp,
+    h('div', { class: 'row' }, hintBtn, giveUpBtn));
+  return {
+    typing: true,
+    focus: () => inp.focus(),
+    ready: () => true,
+    check() {
+      const r = gaveUp ? { correct: false } : checkWord(inp.value, w);
+      inp.disabled = true; hintBtn.disabled = true; giveUpBtn.disabled = true;
+      inp.classList.add(r.correct ? 'ok' : 'bad');
+      if (!inp.value) inp.value = '—';
+      const note = r.article === 'missing' ? `Right word – but nouns need their article: ${r.expected}.`
+        : r.article === 'wrong' ? `Right word, wrong article: it’s ${r.expected}.` : null;
+      return {
+        correct: r.correct,
+        hintUsed: shown > 0,
+        perRule: {},
+        solution: h('div', { class: 'word-card' },
+          note ? h('p', { class: 'sync-error' }, note) : null,
+          h('div', { class: 'word-main' }, h('mark', {}, w.german), ' ', speak(w.german.replace(/\([^)]*\)/g, ''))),
+          w.plural ? h('div', { class: 'muted' }, 'Plural: ', w.plural) : null,
+          w.forms ? h('div', { class: 'muted' }, w.forms) : null,
+          w.accepted_answers?.length ? h('div', { class: 'muted small' }, 'Also accepted: ', w.accepted_answers.join(', ')) : null,
+          w.example ? h('p', { class: 'example' }, w.example, ' ', speak(w.example)) : null,
+          w.example_translation ? h('p', { class: 'translation' }, w.example_translation) : null,
+          w.notes ? h('div', { class: 'explanation', html: md(w.notes) }) : null),
+      };
+    },
+  };
 }
 
 function renderCloze(q, body) {
@@ -629,7 +797,7 @@ async function syncNow() {
     }
     syncing = false;
     setSyncStatus(`Last synced ${new Date().toLocaleTimeString()}`);
-    if (changedLocally && view === 'home') { makeScheduler(); renderHome(); }
+    if (changedLocally && !session) { makeScheduler(); rerender(); }
   } catch (e) {
     syncing = false;
     setSyncStatus(`Sync failed: ${e.message}`, true);
@@ -650,7 +818,7 @@ function renderSyncSettings() {
         h('button', { class: 'btn', onclick: syncNow }, 'Sync now'),
         h('button', { class: 'btn', onclick: () => {
           if (!confirm('Stop syncing on this device? Your progress stays on this device and in the Gist.')) return;
-          syncState = {}; saveSyncState(); setSyncStatus(''); renderHome();
+          syncState = {}; saveSyncState(); setSyncStatus(''); rerender();
         } }, 'Disconnect this device')));
   }
   const tokenInput = h('input', { type: 'password', placeholder: 'Paste token (starts with ghp_)', autocomplete: 'off', class: 'token-input' });
@@ -668,7 +836,7 @@ function renderSyncSettings() {
         syncState = { token }; saveSyncState();
         await syncNow();
         if (syncStatus.error) { const msg = syncStatus.text; syncState = {}; saveSyncState(); alert(msg); setSyncStatus(''); }
-        else { makeScheduler(); renderHome(); }
+        else { makeScheduler(); rerender(); }
       } }, 'Connect')));
 }
 document.addEventListener('visibilitychange', () => { if (syncState.token) syncNow(); });
@@ -687,7 +855,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault(); finishPractice(current.q, current.result);
   }
 });
-document.getElementById('home-link').addEventListener('click', () => { syncNow(); renderHome(); });
+document.getElementById('home-link').addEventListener('click', () => go(''));
 
 /* ---------- boot ---------- */
 async function loadJson(path) {
@@ -717,7 +885,17 @@ async function boot() {
   }
   units = buildUnits(questions);
   ruleLabels = await loadJson('data/rules.json').catch(() => ({}));
-  renderHome();
-  if (syncState.token) syncNow();
+  const vocabManifest = await loadJson('data/vocab.json').catch((err) => { vocabWarnings.push(`data/vocab.json: ${err.message}`); return []; });
+  for (const d of vocabManifest) {
+    try {
+      const list = await loadJson(`data/${d.file}`);
+      vocabWarnings.push(...validateDeck(list, d.id));
+      const ws = usableWords(list, d.id);
+      words.push(...ws);
+      decks.push({ id: d.id, title: d.title || d.id, count: ws.length });
+    } catch (err) { vocabWarnings.push(`Deck "${d.id}" could not be loaded: ${err.message}`); }
+  }
+  wordUnits = buildWordUnits(words);
+  route(); // also syncs
 }
 boot();

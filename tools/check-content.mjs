@@ -1,6 +1,6 @@
-// Validate every lesson listed in data/lessons.json:  node tools/check-content.mjs
+// Validate every grammar lesson (data/lessons.json) and vocabulary deck (data/vocab.json):  node tools/check-content.mjs
 import { readFileSync, existsSync } from 'node:fs';
-import { validateLesson, usableQuestions, buildUnits } from '../lib.js';
+import { validateLesson, usableQuestions, buildUnits, validateDeck, usableWords } from '../lib.js';
 
 const root = new URL('../data/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('lessons.json', root), 'utf8'));
@@ -26,4 +26,24 @@ const missing = [...new Set(all.flatMap((q) => [...q.target_rules, ...(q.content
 if (missing.length) console.log(`ℹ rules without a display name in data/rules.json (shown by id): ${missing.join(', ')}`);
 const units = buildUnits(all);
 console.log(`→ ${all.length} exercises, ${units.length} FSRS cards (${units.filter((u) => u.kind === 'rule').map((u) => `${u.rule}×${u.questions.length}`).join(', ') || 'no rule cards'})`);
+
+const vocabPath = new URL('vocab.json', root);
+const decks = existsSync(vocabPath) ? JSON.parse(readFileSync(vocabPath, 'utf8')) : [];
+const deckIds = new Set();
+let wordCount = 0;
+for (const d of decks) {
+  if (deckIds.has(d.id)) { console.log(`✗ duplicate deck id "${d.id}"`); problems++; }
+  deckIds.add(d.id);
+  const path = new URL(d.file, root);
+  if (!existsSync(path)) { console.log(`✗ deck ${d.id}: file data/${d.file} not found`); problems++; continue; }
+  let list;
+  try { list = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { console.log(`✗ deck ${d.id}: invalid JSON – ${e.message}`); problems++; continue; }
+  const w = validateDeck(list, d.id);
+  w.forEach((x) => console.log(`✗ ${x}`));
+  problems += w.length;
+  const ws = usableWords(list, d.id);
+  wordCount += ws.length;
+  console.log(`${w.length ? '!' : '✓'} deck ${d.id}: ${ws.length} words`);
+}
+console.log(`→ ${wordCount} words in ${decks.length} deck(s), one FSRS card each`);
 process.exit(problems ? 1 : 0);

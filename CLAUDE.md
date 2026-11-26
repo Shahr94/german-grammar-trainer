@@ -7,5 +7,6 @@
   2. Add labels for new rule ids to `data/rules.json`.
   3. Review the German. Fix wrong items, add `accepted_answers` for valid alternatives, and fix rule tags that don't match what a gap tests.
   4. Run `node tools/check-content.mjs` and `node --test tests/lib.test.mjs`.
-- Never rename an existing lesson id or question_id, because progress is keyed by them.
+- The app has two sections, Grammatik (`data/lessons.json`) and Wortschatz (`data/vocab.json`, decks in `data/vocab/`). Vocabulary format: see README. When given words in any format, convert them to that format. Check genders, plurals and verb forms, and add `accepted_answers` for real synonyms.
+- Never rename an existing lesson id, deck id, word_id or question_id, because progress is keyed by them.
 - Static site with no build step. It is deployed to GitHub Pages from `main` (repository root).

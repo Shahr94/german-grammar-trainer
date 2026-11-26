@@ -62,3 +62,26 @@ test('validation flags broken items and skips them', () => {
   assert.equal(w.length, 3);
   assert.deepEqual(usableQuestions(list, 'L').map((x) => x.key), ['L/a']);
 });
+
+import { checkWord, answerVariants, validateDeck, usableWords, buildWordUnits } from '../lib.js';
+test('vocabulary: articles count, optional parts and alternatives are accepted', () => {
+  const w = { german: 'die Entscheidung', accepted_answers: ['der Entschluss'] };
+  assert.ok(checkWord('Die Entscheidung', w).correct);
+  assert.ok(checkWord('der entschluß', w).correct);
+  assert.deepEqual(checkWord('Entscheidung', w), { correct: false, article: 'missing', expected: 'die' });
+  assert.deepEqual(checkWord('das Entscheidung', w), { correct: false, article: 'wrong', expected: 'die' });
+  assert.ok(!checkWord('die Entscheidungen', w).correct);
+  assert.ok(!checkWord('', w).correct);
+  const v = { german: 'sich entscheiden (für)' };
+  assert.ok(checkWord('sich entscheiden', v).correct);
+  assert.ok(checkWord('sich entscheiden für', v).correct);
+  assert.deepEqual(answerVariants('abhängen (von)'), ['abhängen von', 'abhängen']);
+});
+
+test('vocabulary decks validate and become one card per word', () => {
+  const list = [{ word_id: 'a', german: 'der Hund', english: 'dog' }, { word_id: 'b', german: 'x' }, { word_id: 'a', german: 'y', english: 'z' }];
+  assert.equal(validateDeck(list, 'D').length, 2);
+  const words = usableWords(list, 'D');
+  assert.deepEqual(buildWordUnits(words).map((u) => u.key), ['w:D/a']);
+  assert.equal(words[0].lesson, 'vocab:D');
+});

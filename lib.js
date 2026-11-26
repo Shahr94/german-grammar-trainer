@@ -96,11 +96,56 @@ export function buildUnits(questions, min = RULE_CARD_MIN) {
   return units.sort((a, b) => a.order - b.order);
 }
 
+/* ---------- vocabulary ---------- */
+// A deck is a JSON array of words: { word_id, german, english, plural?, word_type?, example?,
+// example_translation?, notes?, accepted_answers? }. Each word is one FSRS card: 'w:<deck>/<word_id>'.
+export function validateDeck(list, deckId) {
+  if (!Array.isArray(list)) return [`${deckId}: file is not a JSON array.`];
+  const w = [];
+  const ids = new Set();
+  list.forEach((x, i) => {
+    const id = `${deckId}/${x?.word_id || `#${i}`}`;
+    if (!x?.word_id) { w.push(`${id}: missing word_id (skipped).`); return; }
+    if (ids.has(x.word_id)) w.push(`${id}: duplicate word_id in this deck (later one skipped).`);
+    ids.add(x.word_id);
+    if (!x.german || !x.english) w.push(`${id}: needs both "german" and "english" (skipped).`);
+  });
+  return w;
+}
+export function usableWords(list, deckId) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).filter((x) => {
+    if (!x?.word_id || !x.german || !x.english || seen.has(x.word_id)) return false;
+    seen.add(x.word_id);
+    return true;
+  }).map((x) => ({ key: `${deckId}/${x.word_id}`, lesson: `vocab:${deckId}`, deck: deckId, type: 'vocab', target_rules: [], word: x }));
+}
+export const buildWordUnits = (words) => words.map((q, i) => ({ key: `w:${q.key}`, kind: 'word', questions: [q], order: i }));
+
+// "(...)" marks an optional part: "sich entscheiden (für)" accepts both forms.
+export function answerVariants(s = '') {
+  return [...new Set([s.replace(/[()]/g, ''), s.replace(/\([^)]*\)/g, ' ')].map(canon).filter(Boolean))];
+}
+const splitArticle = (c) => { const m = c.match(/^(der|die|das) (.+)$/); return m ? { article: m[1], rest: m[2] } : { article: null, rest: c }; };
+// Returns { correct } and, for a noun with the right word but a wrong/missing article, { article: 'wrong'|'missing', expected }.
+export function checkWord(input, word) {
+  const a = canon(input);
+  if (!a) return { correct: false };
+  const answers = [word.german, ...(word.accepted_answers || [])].flatMap(answerVariants);
+  if (answers.includes(a)) return { correct: true };
+  const given = splitArticle(a);
+  for (const ans of answers) {
+    const exp = splitArticle(ans);
+    if (exp.article && exp.rest === given.rest) return { correct: false, article: given.article ? 'wrong' : 'missing', expected: exp.article };
+  }
+  return { correct: false };
+}
+
 /* ---------- progress store ---------- */
 export function defaultStore() {
   return {
     version: 2, cards: {}, logs: [], newByDay: {}, lastShown: {},
-    settings: { newPerDay: 10, retention: 0.9, disabledLessons: [] }, settingsUpdatedAt: 0,
+    settings: { newPerDay: 10, newWordsPerDay: 15, retention: 0.9, disabledLessons: [] }, settingsUpdatedAt: 0,
   };
 }
 export function normalizeStore(s, legacyLessonId = 'passiv-ersatz') {
