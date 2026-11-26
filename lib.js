@@ -96,6 +96,10 @@ export function buildUnits(questions, min = RULE_CARD_MIN) {
   return units.sort((a, b) => a.order - b.order);
 }
 
+// Which part of the app an exercise belongs to: "section": "wortschatz" on the lesson in
+// data/lessons.json, or "category": "wortschatz" on the exercise, puts it under Wortschatz.
+export const sectionOf = (lesson, q) => ((lesson?.section || q?.category) === 'wortschatz' ? 'vocab' : 'grammar');
+
 /* ---------- vocabulary ---------- */
 // A deck is a JSON array of words: { word_id, german, english, plural?, word_type?, example?,
 // example_translation?, notes?, accepted_answers? }. Each word is one FSRS card: 'w:<deck>/<word_id>'.
@@ -118,7 +122,7 @@ export function usableWords(list, deckId) {
     if (!x?.word_id || !x.german || !x.english || seen.has(x.word_id)) return false;
     seen.add(x.word_id);
     return true;
-  }).map((x) => ({ key: `${deckId}/${x.word_id}`, lesson: `vocab:${deckId}`, deck: deckId, type: 'vocab', target_rules: [], word: x }));
+  }).map((x) => ({ key: `${deckId}/${x.word_id}`, lesson: `vocab:${deckId}`, deck: deckId, type: 'vocab', section: 'vocab', target_rules: [], word: x }));
 }
 export const buildWordUnits = (words) => words.map((q, i) => ({ key: `w:${q.key}`, kind: 'word', questions: [q], order: i }));
 

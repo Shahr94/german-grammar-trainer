@@ -179,3 +179,10 @@ a { color: var(--accent); }
 .word-prompt { font-size: 24px; font-weight: 600; margin: 4px 0 12px; }
 .word-main { font-size: 22px; margin: 4px 0; }
 .example { margin: 10px 0 0; }
+@media (max-width: 560px) {
+  .rule-table th:nth-child(4), .rule-table td:nth-child(4) { display: none; }
+  .rules td, .rules th { padding: 8px 4px; }
+  .meter { min-width: 40px; }
+}
+.rule-table td:first-child { hyphens: auto; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .rules { font-size: 13px; } .rules .btn.tiny { padding: 4px 8px; } }

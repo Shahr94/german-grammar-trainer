@@ -21,6 +21,8 @@ Then open http://localhost:8000. Double-clicking `index.html` does not work, bec
    node tools/check-content.mjs
    ```
 
+**Wortschatz exercises:** a lesson in this same exercise format shows up under Wortschatz instead of Grammatik if its line in `data/lessons.json` has `"section": "wortschatz"`, or if its exercises have `"category": "wortschatz"`. Each vocabulary exercise gets its own FSRS card, because each one tests different words. On the Wortschatz page, exercises are grouped by their optional `"topic"` field, or by their first `target_rule` if there is none.
+
 Question ids only need to be unique within their own file, because progress is stored as `<lesson id>/<question_id>`. Don't rename a lesson id once you've practised it, or its progress will no longer match.
 
 Optional fields for other correct answers: `accepted_answers` (on a cloze gap), `accepted_translations` and `accepted_replacements`.

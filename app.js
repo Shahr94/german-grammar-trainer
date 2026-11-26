@@ -2,7 +2,7 @@
 import { fsrs, generatorParameters, createEmptyCard, Rating } from './vendor/ts-fsrs.mjs';
 import {
   TYPES, RULE_CARD_MIN, MAX_LOGS, matches, stripPunct, findSpan, validateLesson, usableQuestions,
-  buildUnits, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord,
+  buildUnits, sectionOf, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord,
 } from './lib.js';
 
 const STORE_KEY = 'grammatik-trainer.v1';
@@ -25,6 +25,8 @@ let decks = [];        // [{ id, title, count }]
 let words = [];        // all usable vocabulary items
 let wordUnits = [];    // one FSRS card per word
 let vocabWarnings = [];
+let vocabExUnits = [];  // vocabulary exercises: one card each (each tests different words)
+const sectionOfKey = new Map(); // question/word key → 'grammar' | 'vocab'
 let ruleLabels = {};
 let store;
 let scheduler;
@@ -87,10 +89,10 @@ function makeScheduler() {
 const SECTIONS = {
   grammar: { id: 'grammar', title: 'Grammatik', sub: 'Grammar', hash: '#grammatik', units: () => units,
     dayKey: () => today(), limit: () => store.settings.newPerDay, item: 'exercise' },
-  vocab: { id: 'vocab', title: 'Wortschatz', sub: 'Vocabulary', hash: '#wortschatz', units: () => wordUnits,
+  vocab: { id: 'vocab', title: 'Wortschatz', sub: 'Vocabulary', hash: '#wortschatz', units: () => [...vocabExUnits, ...wordUnits],
     dayKey: () => `w:${today()}`, limit: () => store.settings.newWordsPerDay, item: 'word' },
 };
-const secOfLog = (l) => (String(l.unit || '').startsWith('w:') || l.kind === 'vocab' ? 'vocab' : 'grammar');
+const secOfLog = (l) => (l.kind === 'vocab' || String(l.unit || '').startsWith('w:') ? 'vocab' : sectionOfKey.get(l.q) || 'grammar');
 
 /* ---------- scheduling ---------- */
 const enabled = (q) => !store.settings.disabledLessons.includes(q.lesson);
@@ -135,7 +137,7 @@ function pickQuestion(unit, avoidKey) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 // A question's card: its own, or its rule's.
-const unitOfQuestion = (q) => [...units, ...wordUnits].find((u) => u.questions.includes(q));
+const unitOfQuestion = (q) => [...units, ...vocabExUnits, ...wordUnits].find((u) => u.questions.includes(q));
 
 function formatInterval(ms) {
   const m = ms / 60000;
@@ -197,8 +199,8 @@ function renderSectionHome(sec) {
   meta.textContent = '';
   const st = sectionStats(sec);
   const intro = sec.id === 'grammar'
-    ? `${questions.filter(enabled).length} exercises · ${st.total} FSRS cards · target retention ${Math.round(store.settings.retention * 100)}%`
-    : `${words.filter(enabled).length} words · target retention ${Math.round(store.settings.retention * 100)}%`;
+    ? `${secQs(sec).length} exercises · ${st.total} FSRS cards · target retention ${Math.round(store.settings.retention * 100)}%`
+    : `${[secQs(sec).length ? `${secQs(sec).length} exercises` : '', words.length ? `${words.filter(enabled).length} words` : ''].filter(Boolean).join(' · ')} · target retention ${Math.round(store.settings.retention * 100)}%`;
   const warn = sec.id === 'grammar' ? warnings : vocabWarnings;
   put(app,
     h('p', { class: 'crumb' }, h('a', { href: '#' , onclick: (e) => { e.preventDefault(); go(''); } }, '← Start')),
@@ -211,20 +213,22 @@ function renderSectionHome(sec) {
         h('button', { class: 'btn primary big', onclick: () => startReview(sec), disabled: !st.canStart }, st.canStart ? `Start review (${st.due + st.fresh})` : 'All done for now'),
         !st.canStart && st.upcoming ? h('span', { class: 'muted' }, `Next review in ${formatInterval(st.upcoming - Date.now())}`) : null,
         !st.canStart && unseenUnits(sec).length ? h('span', { class: 'muted small' }, `Daily new limit reached – raise it in Settings on the start page to learn more today, or use Practise below.`) : null)),
-    sec.id === 'grammar' ? [renderLessons(), renderRuleTable()] : renderDecks(),
+    renderLessons(sec), secQs(sec).length ? renderRuleTable(sec) : null, sec.id === 'vocab' ? renderDecks() : null,
     warn.length ? h('section', { class: 'card' },
       h('details', {}, h('summary', {}, `Content check: ${warn.length} issue(s)`),
         h('ul', { class: 'warnings' }, warn.map((w) => h('li', {}, w))))) : null);
 }
 function rerender() { view in SECTIONS ? renderSectionHome(SECTIONS[view]) : renderStart(); }
+const secQs = (sec) => questions.filter((q) => q.section === sec.id && enabled(q));
 const stat = (v, label) => h('div', { class: 'stat' }, h('b', {}, v), h('span', {}, label));
 
-function renderLessons() {
-  if (lessons.length < 2) return null;
+function renderLessons(sec) {
+  const mine = lessons.filter((l) => l.section === sec.id);
+  if (!mine.length || mine.length + (sec.id === 'vocab' ? decks.length : 0) < 2) return null;
   return h('section', { class: 'card' },
     h('h2', {}, 'Lessons'),
     h('p', { class: 'muted small' }, 'Switched-off lessons are left out of reviews and new cards. Their progress is kept.'),
-    lessons.map((l) => h('label', { class: 'lesson' },
+    mine.map((l) => h('label', { class: 'lesson' },
       h('input', { type: 'checkbox', checked: !store.settings.disabledLessons.includes(l.id), onchange: (e) => {
         const off = new Set(store.settings.disabledLessons);
         e.target.checked ? off.delete(l.id) : off.add(l.id);
@@ -234,43 +238,54 @@ function renderLessons() {
       h('span', {}, l.title), h('span', { class: 'muted small' }, `${l.count} exercises`))));
 }
 
-function renderRuleTable() {
+// Grammar: one row per rule (scored per gap). Vocabulary: one row per topic – the exercise's
+// "topic" field, else its first target_rule – so each exercise is listed once.
+const topicOf = (q) => q.topic || q.target_rules[0] || 'other';
+function renderRuleTable(sec) {
   const now = new Date();
   const rules = new Map();
-  for (const q of questions.filter(enabled)) for (const r of q.target_rules) {
+  const byTopic = sec.id === 'vocab';
+  for (const q of secQs(sec)) for (const r of byTopic ? [topicOf(q)] : q.target_rules) {
     if (!rules.has(r)) rules.set(r, { r, qs: [], attempts: [] });
     rules.get(r).qs.push(q);
   }
-  for (const log of store.logs) for (const [r, ok] of Object.entries(log.rules || {})) rules.get(r)?.attempts.push(ok);
+  if (byTopic) {
+    const topicOfKey = new Map(secQs(sec).map((q) => [q.key, topicOf(q)]));
+    for (const log of store.logs) rules.get(topicOfKey.get(log.q))?.attempts.push(log.correct);
+  } else {
+    for (const log of store.logs) for (const [r, ok] of Object.entries(log.rules || {})) rules.get(r)?.attempts.push(ok);
+  }
+  const label = (r) => (byTopic && !ruleLabels[r] && !r.includes('_') ? r : ruleName(r));
   const rows = [...rules.values()].map((x) => {
     const us = [...new Set(x.qs.map(unitOfQuestion))].filter(cardOf);
-    const recall = us.length ? us.reduce((s, u) => s + scheduler.get_retrievability(cardOf(u), now, false), 0) / us.length : null;
+    const recall = us.length ? us.reduce((t, u) => t + scheduler.get_retrievability(cardOf(u), now, false), 0) / us.length : null;
     const recent = x.attempts.slice(-10);
     return {
-      ...x, recall, ruleCard: units.some((u) => u.key === `r:${x.r}`),
+      ...x, recall, ruleCard: !byTopic && units.some((u) => u.key === `r:${x.r}`),
       seen: x.qs.filter((q) => store.lastShown[q.key]).length,
       acc: recent.length ? recent.filter(Boolean).length / recent.length : null, recentN: recent.length,
     };
   }).sort((a, b) => (a.recall ?? 2) - (b.recall ?? 2) || b.qs.length - a.qs.length);
 
   return h('section', { class: 'card' },
-    h('h2', {}, 'Grammar rules'),
-    h('p', { class: 'muted small' }, `Weakest first. Recall = FSRS’s estimate you’d get it right now. Accuracy = your last 10 attempts. Rules marked ● have ${RULE_CARD_MIN}+ exercises and share one card: each review shows a different sentence. “Practise” runs through all of a rule’s exercises without changing the schedule.`),
+    h('h2', {}, sec.id === 'grammar' ? 'Grammar rules' : 'Topics'),
+    h('p', { class: 'muted small' }, sec.id === 'vocab' ? 'Weakest first. Every vocabulary exercise has its own card, because each one tests different words. Recall = FSRS’s estimate you’d get it right now (average over the topic). Accuracy = your last 10 attempts. “Practise” runs through a topic without changing the schedule.' : `Weakest first. Recall = FSRS’s estimate you’d get it right now. Accuracy = your last 10 attempts. Rules marked ● have ${RULE_CARD_MIN}+ exercises and share one card: each review shows a different sentence. “Practise” runs through all of a rule’s exercises without changing the schedule.`),
     h('div', { style: 'overflow-x:auto' },
-      h('table', { class: 'rules' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Rule'), h('th', {}, 'Recall'), h('th', { class: 'num' }, 'Accuracy'), h('th', { class: 'num' }, 'Seen'), h('th', {}))),
+      h('table', { class: 'rules rule-table', lang: 'de' },
+        h('thead', {}, h('tr', {}, h('th', {}, sec.id === 'grammar' ? 'Rule' : 'Topic'), h('th', {}, 'Recall'), h('th', { class: 'num' }, 'Accuracy'), h('th', { class: 'num' }, 'Seen'), h('th', {}))),
         h('tbody', {}, rows.map((x) => h('tr', {},
-          h('td', {}, x.ruleCard ? h('span', { class: 'dot', title: 'One shared card for this rule' }, '● ') : null, ruleName(x.r)),
+          h('td', {}, x.ruleCard ? h('span', { class: 'dot', title: 'One shared card for this rule' }, '● ') : null, label(x.r)),
           h('td', {}, x.recall == null ? h('span', { class: 'muted' }, '–')
             : h('div', { class: `meter ${x.recall < 0.6 ? 'low' : x.recall < 0.85 ? 'mid' : ''}`, title: `${Math.round(x.recall * 100)}%` },
               h('i', { style: `width:${Math.round(x.recall * 100)}%` }))),
-          h('td', { class: 'num' }, x.acc == null ? '–' : `${Math.round(x.acc * 100)}% (${x.recentN})`),
+          h('td', { class: 'num', title: x.acc == null ? null : `last ${x.recentN} attempt(s)` }, x.acc == null ? '–' : `${Math.round(x.acc * 100)}%`),
           h('td', { class: 'num' }, `${x.seen}/${x.qs.length}`),
-          h('td', { class: 'num' }, h('button', { class: 'btn tiny', onclick: () => startPractice(x.r) }, 'Practise'))))))));
+          h('td', { class: 'num' }, h('button', { class: 'btn tiny', onclick: () => startPractice(x.r, sec, label(x.r)) }, 'Practise'))))))));
 }
 
 function renderDecks() {
   if (!decks.length) {
+    if (secQs(SECTIONS.vocab).length) return null;
     return h('section', { class: 'card' },
       h('h2', {}, 'No vocabulary yet'),
       h('p', { class: 'muted' }, 'Send Claude a word list (JSON or just a list) and it will be added as a deck here.'));
@@ -352,9 +367,9 @@ function beginSession(s) {
   nextQuestion();
 }
 const startReview = (sec) => beginSession({ sec, mode: 'review' });
-function startPractice(rule) {
-  const qs = questions.filter((q) => enabled(q) && q.target_rules.includes(rule));
-  beginSession({ sec: SECTIONS.grammar, mode: 'practice', title: ruleName(rule), queue: shuffled(qs), total: qs.length });
+function startPractice(rule, sec, title) {
+  const qs = secQs(sec).filter((q) => (sec.id === 'vocab' ? topicOf(q) === rule : q.target_rules.includes(rule)));
+  beginSession({ sec, mode: 'practice', title, queue: shuffled(qs), total: qs.length });
 }
 function startDeckPractice(d) {
   const qs = words.filter((w) => w.deck === d.id);
@@ -463,7 +478,7 @@ function startingCard(unit, now) {
 function logResult(q, unit, rating, result, practice) {
   const now = new Date();
   store.lastShown[q.key] = now.getTime();
-  store.logs.push({ t: now.toISOString(), q: q.key, unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(q.type === 'vocab' ? { kind: 'vocab' } : {}), ...(practice ? { practice: true } : {}) });
+  store.logs.push({ t: now.toISOString(), q: q.key, unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(q.section === 'vocab' ? { kind: 'vocab' } : {}), ...(practice ? { practice: true } : {}) });
   if (store.logs.length > MAX_LOGS) store.logs.splice(0, store.logs.length - MAX_LOGS);
   session.done++;
   if (result.correct) session.correct++;
@@ -877,13 +892,17 @@ async function boot() {
   for (const l of manifest) {
     try {
       const list = await loadJson(`data/${l.file}`);
-      warnings.push(...validateLesson(list, l.id));
-      const qs = usableQuestions(list, l.id);
+      (sectionOf(l, Array.isArray(list) ? list[0] : null) === 'vocab' ? vocabWarnings : warnings).push(...validateLesson(list, l.id));
+      const qs = usableQuestions(list, l.id).map((q) => ({ ...q, section: sectionOf(l, q) }));
+      qs.forEach((q) => sectionOfKey.set(q.key, q.section));
       questions.push(...qs);
-      lessons.push({ id: l.id, title: l.title || l.id, count: qs.length });
+      for (const section of new Set(qs.map((q) => q.section))) {
+        lessons.push({ id: l.id, title: l.title || l.id, section, count: qs.filter((q) => q.section === section).length });
+      }
     } catch (err) { warnings.push(`Lesson "${l.id}" could not be loaded: ${err.message}`); }
   }
-  units = buildUnits(questions);
+  units = buildUnits(questions.filter((q) => q.section === 'grammar'));
+  vocabExUnits = buildUnits(questions.filter((q) => q.section === 'vocab'), Infinity);
   ruleLabels = await loadJson('data/rules.json').catch(() => ({}));
   const vocabManifest = await loadJson('data/vocab.json').catch((err) => { vocabWarnings.push(`data/vocab.json: ${err.message}`); return []; });
   for (const d of vocabManifest) {

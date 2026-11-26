@@ -85,3 +85,11 @@ test('vocabulary decks validate and become one card per word', () => {
   assert.deepEqual(buildWordUnits(words).map((u) => u.key), ['w:D/a']);
   assert.equal(words[0].lesson, 'vocab:D');
 });
+
+import { sectionOf } from '../lib.js';
+test('lessons go to Wortschatz by lesson "section" or exercise "category"', () => {
+  assert.equal(sectionOf({ section: 'wortschatz' }, {}), 'vocab');
+  assert.equal(sectionOf({}, { category: 'wortschatz' }), 'vocab');
+  assert.equal(sectionOf({}, { category: 'grammatik' }), 'grammar');
+  assert.equal(sectionOf({ id: 'passiv-ersatz' }, {}), 'grammar');
+});

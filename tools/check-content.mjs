@@ -1,6 +1,6 @@
 // Validate every grammar lesson (data/lessons.json) and vocabulary deck (data/vocab.json):  node tools/check-content.mjs
 import { readFileSync, existsSync } from 'node:fs';
-import { validateLesson, usableQuestions, buildUnits, validateDeck, usableWords } from '../lib.js';
+import { validateLesson, usableQuestions, buildUnits, validateDeck, usableWords, sectionOf } from '../lib.js';
 
 const root = new URL('../data/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('lessons.json', root), 'utf8'));
@@ -18,14 +18,16 @@ for (const l of manifest) {
   const w = validateLesson(list, l.id);
   w.forEach((x) => console.log(`✗ ${x}`));
   problems += w.length;
-  const qs = usableQuestions(list, l.id);
+  const qs = usableQuestions(list, l.id).map((q) => ({ ...q, section: sectionOf(l, q) }));
   all.push(...qs);
-  console.log(`${w.length ? '!' : '✓'} ${l.id}: ${qs.length} exercises`);
+  console.log(`${w.length ? '!' : '✓'} ${l.id}: ${qs.length} exercises (${[...new Set(qs.map((q) => (q.section === 'vocab' ? 'Wortschatz' : 'Grammatik')))].join(' + ')})`);
 }
 const missing = [...new Set(all.flatMap((q) => [...q.target_rules, ...(q.content.interactions || []).map((i) => i.rule_trigger)]))].filter((r) => r && !rules[r]);
 if (missing.length) console.log(`ℹ rules without a display name in data/rules.json (shown by id): ${missing.join(', ')}`);
-const units = buildUnits(all);
-console.log(`→ ${all.length} exercises, ${units.length} FSRS cards (${units.filter((u) => u.kind === 'rule').map((u) => `${u.rule}×${u.questions.length}`).join(', ') || 'no rule cards'})`);
+const gram = all.filter((q) => q.section === 'grammar');
+const units = buildUnits(gram);
+console.log(`→ Grammatik: ${gram.length} exercises, ${units.length} FSRS cards (${units.filter((u) => u.kind === 'rule').map((u) => `${u.rule}×${u.questions.length}`).join(', ') || 'no rule cards'})`);
+console.log(`→ Wortschatz: ${all.length - gram.length} exercises, one FSRS card each`);
 
 const vocabPath = new URL('vocab.json', root);
 const decks = existsSync(vocabPath) ? JSON.parse(readFileSync(vocabPath, 'utf8')) : [];
