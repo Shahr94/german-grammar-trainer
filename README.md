@@ -12,7 +12,7 @@ Then open http://localhost:8000. Double-clicking `index.html` does not work, bec
 
 ## Adding a lesson
 
-1. Save the exercises as `data/lessons/<name>.json`: a JSON array of exercises (`question_id`, `type`, `target_rules`, `content`, `explanation_markdown`; see `lib.js` for the four types).
+1. Save the exercises as `data/lessons/<name>.json`: a JSON array of exercises (`question_id`, `type`, `target_rules`, `content`, `explanation_markdown`; see `lib.js` for the types: `dynamic_cloze`, `micro_translation`, `syntax_sorting`, `error_correction`, `choice`).
 2. Add a line for it to `data/lessons.json`:
    `{ "id": "<name>", "title": "Readable title", "file": "lessons/<name>.json" }`
 3. Optionally, add display names for new rule ids to `data/rules.json`.
@@ -26,6 +26,15 @@ Then open http://localhost:8000. Double-clicking `index.html` does not work, bec
 Question ids only need to be unique within their own file, because progress is stored as `<lesson id>/<question_id>`. Don't rename a lesson id once you've practised it, or its progress will no longer match.
 
 Optional fields for other correct answers: `accepted_answers` (on a cloze gap), `accepted_translations` and `accepted_replacements`.
+
+Optional fields in `content`, for any type:
+- `instruction`: replaces the default task line, for example the textbook's own instruction.
+- `context`: shown in a grey box above the task, for example the previous lines of a dialogue. ` | ` starts a new line.
+- `word_bank`: a list of words behind a "Show word box" button. Using it counts as a hint, so the suggested rating is Hard. Works for cloze and rewrite exercises.
+
+**Choice exercises** (`"type": "choice"`) are for meaning and classification tasks where typing doesn't make sense: `{ "question": "…", "options": ["…", "…"], "correct_options": ["…"] }`. Add `"multiple": true` if several options are correct, and `"shuffle": false` to keep the options in their order. Keys 1–9 pick an option.
+
+A wrong rewrite of several words is shown word by word against the closest accepted answer: wrong words are struck through and missing ones highlighted.
 
 ## Adding vocabulary
 
@@ -60,7 +69,7 @@ node tools/check-content.mjs ../german-trainer-private
 
 ## How scheduling works
 
-- **Cards:** a rule that is the first `target_rule` of 5 or more exercises gets one shared FSRS card. Each review shows a different sentence for it, the least recently seen one. Smaller rules get one card per exercise. If added lessons push a rule over 5, its new shared card starts from that rule's existing progress.
+- **Cards:** a rule that is the first `target_rule` of 5 or more exercises gets one shared FSRS card. Each review shows a different sentence for it, the least recently seen one. Smaller rules get one card per exercise. A lesson with `"cards": "exercise"` in its `lessons.json` line gives every exercise its own card, whatever its rule; the textbook lessons use this. If added lessons push a rule over 5, its new shared card starts from that rule's existing progress.
 - **Checking:** capitalisation, punctuation, hyphens, spacing and ß/ss are ignored. Letters are not, because umlauts and endings are grammar (*lässt*/*lasst*).
 - **Rating:** the app suggests Again if the answer is wrong, Hard if you used a hint, and Good otherwise. You can override it. Keys 1–4 pick a rating; Enter accepts the suggestion.
 - **Practise:** the Practise button on each rule runs through all of that rule's exercises without changing the schedule.

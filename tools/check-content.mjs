@@ -4,7 +4,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { validateLesson, usableQuestions, buildUnits, validateDeck, usableWords, sectionOf } from '../lib.js';
+import { validateLesson, usableQuestions, buildUnits, validateDeck, usableWords, fromManifest } from '../lib.js';
 
 const roots = [{ url: new URL('../data/', import.meta.url), name: 'public' },
   ...process.argv.slice(2).map((p) => ({ url: pathToFileURL(resolve(p) + '/'), name: p }))];
@@ -30,7 +30,7 @@ for (const root of roots) {
     try { list = readJson(at(l.file)); } catch (e) { fail(`${l.id}: invalid JSON – ${e.message}`); continue; }
     const w = validateLesson(list, l.id);
     w.forEach((x) => fail(x));
-    const qs = usableQuestions(list, l.id).map((q) => ({ ...q, section: sectionOf(l, q) }));
+    const qs = usableQuestions(list, l.id).map((q) => fromManifest(l, q));
     all.push(...qs);
     console.log(`${w.length ? '!' : '✓'} ${l.id}: ${qs.length} exercises (${[...new Set(qs.map((q) => (q.section === 'vocab' ? 'Wortschatz' : 'Grammatik')))].join(' + ')})`);
   }

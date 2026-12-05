@@ -2,7 +2,7 @@
 import { fsrs, generatorParameters, createEmptyCard, Rating } from './vendor/ts-fsrs.mjs';
 import {
   TYPES, RULE_CARD_MIN, MAX_LOGS, matches, stripPunct, findSpan, validateLesson, usableQuestions,
-  buildUnits, sectionOf, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord,
+  buildUnits, sectionOf, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord, wordDiff, fromManifest,
 } from './lib.js';
 
 const STORE_KEY = 'grammatik-trainer.v1';
@@ -403,12 +403,13 @@ function renderDone() {
   syncNow();
 }
 
-const RENDERERS = { vocab: renderWord, dynamic_cloze: renderCloze, micro_translation: renderTranslation, syntax_sorting: renderSorting, error_correction: renderErrorCorrection };
+const RENDERERS = { vocab: renderWord, dynamic_cloze: renderCloze, micro_translation: renderTranslation, syntax_sorting: renderSorting, error_correction: renderErrorCorrection, choice: renderChoice };
 
 function renderQuestion(q, unit) {
   updateMeta();
   const body = h('div');
   const feedback = h('div');
+  if (q.content?.context) add(body, h('div', { class: 'context', lang: 'de' }, textWithBreaks(q.content.context)));
   const ex = RENDERERS[q.type](q, body);
   const checkBtn = h('button', { class: 'btn primary', onclick: () => doCheck() }, 'Check');
   const keys = ex.typing ? umlautKeys() : null;
@@ -425,6 +426,7 @@ function renderQuestion(q, unit) {
     feedback.querySelector('.rate.suggested, .next-btn')?.focus();
   }
   current.doCheck = doCheck;
+  current.pick = ex.pick;
 
   const label = session.mode === 'practice' ? `practice: ${session.title}`
     : !cardOf(unit) ? 'new' : unit.kind === 'rule' ? 'review (rule card)' : 'review';
@@ -597,6 +599,52 @@ function renderWord(q, body) {
   };
 }
 
+// The exercise's own instruction (e.g. from the textbook task) replaces the default one.
+const instruction = (q, fallback) => q.content?.instruction || fallback;
+// Optional word box (content.word_bank): hidden until asked for; using it counts as a hint.
+function wordBank(q, onUse) {
+  const bank = q.content?.word_bank;
+  if (!bank?.length) return null;
+  const box = h('div', { class: 'word-bank', lang: 'de', hidden: true }, shuffled(bank).map((w) => h('span', { class: 'chip static' }, w)));
+  const btn = h('button', { class: 'btn tiny', type: 'button', onclick: () => { box.hidden = false; btn.remove(); onUse(); } }, 'Show word box');
+  return h('div', {}, btn, box);
+}
+
+function renderChoice(q, body) {
+  const c = q.content;
+  const right = new Set(c.correct_options);
+  const picked = new Set();
+  const opts = c.shuffle === false ? c.options : shuffled(c.options);
+  const buttons = opts.map((o) => h('button', { class: 'option', type: 'button', lang: 'de', 'aria-pressed': 'false', onclick: (e) => {
+    if (!c.multiple) { picked.clear(); buttons.forEach((b) => b.setAttribute('aria-pressed', 'false')); }
+    picked.has(o) ? picked.delete(o) : picked.add(o);
+    e.currentTarget.setAttribute('aria-pressed', String(picked.has(o)));
+  } }, o));
+  add(body,
+    h('p', { class: 'instruction' }, instruction(q, c.multiple ? 'Choose all that apply.' : 'Choose the right answer.')),
+    c.question ? h('p', { class: 'question', lang: 'de' }, textWithBreaks(c.question)) : null,
+    h('div', { class: 'options' }, buttons.map((b, k) => (k < 9 ? (b.prepend(h('kbd', {}, k + 1)), b) : b))));
+  return {
+    typing: false,
+    pick: (k) => buttons[k]?.click(),
+    ready: () => picked.size > 0,
+    check() {
+      const ok = picked.size === right.size && [...picked].every((o) => right.has(o));
+      buttons.forEach((b, k) => {
+        b.disabled = true;
+        const o = opts[k];
+        if (right.has(o)) b.classList.add(picked.has(o) ? 'ok' : 'missed');
+        else if (picked.has(o)) b.classList.add('bad');
+      });
+      return {
+        correct: ok,
+        solution: ok ? null : h('div', {}, h('span', { class: 'muted' }, 'Correct: '), h('mark', {}, [...right].join(' · '))),
+        perRule: allRules(q, ok),
+      };
+    },
+  };
+}
+
 function renderCloze(q, body) {
   const c = q.content;
   const byPh = new Map(c.interactions.map((it) => [it.placeholder_id, it]));
@@ -613,7 +661,7 @@ function renderCloze(q, body) {
     blanks.push({ inp, it });
     return h('span', { class: 'blank-wrap' }, inp, hintBtn);
   });
-  add(body, h('p', { class: 'instruction' }, 'Fill in the gaps. Tap ? for a hint.'), h('p', { class: 'sentence' }, parts));
+  add(body, h('p', { class: 'instruction' }, instruction(q, 'Fill in the gaps.' + (blanks.some((b) => b.it.hint) ? ' Tap ? for a hint.' : ''))), h('p', { class: 'sentence' }, parts), wordBank(q, () => { hintUsed = true; }));
   return {
     typing: true,
     focus: () => blanks[0]?.inp.focus(),
@@ -642,21 +690,32 @@ function renderTranslation(q, body) {
   const inp = textInput({ class: 'blank wide', 'aria-label': 'Your answer', placeholder: 'Type your answer…' });
   const [before, after = ''] = c.surrounding_context.includes('[ ... ]') ? c.surrounding_context.split('[ ... ]') : [c.surrounding_context, ''];
   const showContext = (before + after).replace(/[\s.!?]/g, '').length > 0;
+  let hintUsed = false;
   add(body,
-    h('p', { class: 'prompt' }, c.native_prompt),
+    c.instruction ? h('p', { class: 'instruction' }, c.instruction) : null,
+    h('p', { class: 'prompt' }, textWithBreaks(c.native_prompt)),
     showContext ? h('p', { class: 'sentence' }, before, h('span', { class: 'muted' }, '[ … ]'), after) : null,
-    inp);
+    inp, wordBank(q, () => { hintUsed = true; }));
   return {
     typing: true,
     focus: () => inp.focus(),
     ready: () => true,
     check() {
-      const ok = matches(inp.value, [c.correct_translation, ...(c.accepted_translations || [])]);
+      const answers = [c.correct_translation, ...(c.accepted_translations || [])];
+      const ok = matches(inp.value, answers);
       inp.disabled = true;
       inp.classList.add(ok ? 'ok' : 'bad');
+      // A wrong answer of several words: show which words differ from the closest accepted answer.
+      const d = !ok && inp.value.trim().split(/\s+/).length > 1 ? wordDiff(inp.value, answers) : null;
+      const sameWords = d ? d.ops.filter((o) => o.op === 'same').length : 0;
+      const diff = d && sameWords * 2 >= d.ops.filter((o) => o.op !== 'del').length ? h('div', { class: 'diff', lang: 'de' },
+        h('div', {}, h('span', { class: 'muted' }, 'Yours: '), d.ops.filter((o) => o.op !== 'add').flatMap((o, k) => [k ? ' ' : '', o.op === 'del' ? h('del', {}, o.w) : o.w])),
+        h('div', {}, h('span', { class: 'muted' }, 'Answer: '), d.ops.filter((o) => o.op !== 'del').flatMap((o, k) => [k ? ' ' : '', o.op === 'add' ? h('ins', {}, o.w) : o.w])),
+        d.answer !== c.correct_translation ? h('div', { class: 'muted small' }, 'Model answer: ', c.correct_translation) : null) : null;
       return {
         correct: ok,
-        solution: h('div', {}, h('span', { class: 'muted' }, ok ? 'Model answer: ' : 'Answer: '), before, h('mark', {}, c.correct_translation), after),
+        hintUsed,
+        solution: diff || h('div', {}, h('span', { class: 'muted' }, ok ? 'Model answer: ' : 'Answer: '), before, h('mark', {}, c.correct_translation), after),
         perRule: allRules(q, ok),
       };
     },
@@ -677,7 +736,7 @@ function renderSorting(q, body) {
     put(poolEl, pool.map((x, k) => h('button', { class: 'chip', disabled: locked, onclick: () => { pool.splice(k, 1); answer.push(x); draw(); } }, x.t)));
   };
   draw();
-  add(body, h('p', { class: 'instruction' }, 'Build the sentence.'), zone, poolEl);
+  add(body, h('p', { class: 'instruction' }, instruction(q, 'Build the sentence.')), zone, poolEl);
   return {
     typing: false,
     ready: () => pool.length === 0,
@@ -704,7 +763,7 @@ function renderErrorCorrection(q, body) {
   } }, t));
   const inp = textInput({ class: 'blank wide', 'aria-label': 'Correction', placeholder: 'Type the correct form…' });
   add(body,
-    h('p', { class: 'instruction' }, 'Tap the wrong word(s), then type the correct form.'),
+    h('p', { class: 'instruction' }, instruction(q, 'Tap the wrong word(s), then type the correct form.')),
     h('p', { class: 'tokens' }, tokenEls.flatMap((el, i) => (i ? [' ', el] : [el]))),
     inp);
   return {
@@ -916,8 +975,10 @@ function renderPrivateSettings() {
 /* ---------- keyboard ---------- */
 document.addEventListener('keydown', (e) => {
   if (!current) return;
-  const onButton = e.target instanceof HTMLButtonElement;
-  if (current.phase === 'answer' && e.key === 'Enter' && !onButton) {
+  const onButton = e.target instanceof HTMLButtonElement && !e.target.classList.contains('option');
+  if (current.phase === 'answer' && current.pick && /^[1-9]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) {
+    e.preventDefault(); current.pick(Number(e.key) - 1);
+  } else if (current.phase === 'answer' && e.key === 'Enter' && !onButton) {
     e.preventDefault(); current.doCheck();
   } else if (current.phase === 'rate') {
     const r = RATINGS.find((x) => x.key === e.key);
@@ -950,7 +1011,7 @@ async function loadSource(read, isPrivate) {
     try {
       const list = await read(l.file);
       (sectionOf(l, Array.isArray(list) ? list[0] : null) === 'vocab' ? vocabWarnings : warnings).push(...validateLesson(list, l.id));
-      const qs = usableQuestions(list, l.id).map((q) => ({ ...q, section: sectionOf(l, q) }));
+      const qs = usableQuestions(list, l.id).map((q) => fromManifest(l, q));
       qs.forEach((q) => sectionOfKey.set(q.key, q.section));
       questions.push(...qs);
       for (const section of new Set(qs.map((q) => q.section))) {

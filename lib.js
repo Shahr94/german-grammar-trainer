@@ -5,6 +5,7 @@ export const TYPES = {
   micro_translation: 'Translate / rewrite',
   syntax_sorting: 'Build the sentence',
   error_correction: 'Find the mistake',
+  choice: 'Choose',
 };
 
 // A rule with at least this many questions (as their first target_rule) gets ONE FSRS card,
@@ -36,6 +37,32 @@ export function findSpan(tokens, target) {
   return -1;
 }
 
+// Word-by-word comparison of an answer with the closest accepted answer, for long rewrites.
+// Words are compared leniently (see canon). Returns { ops: [{ op: 'same'|'del'|'add', w }], answer }.
+export function wordDiff(input, answers) {
+  const words = (s) => String(s).trim().split(/\s+/).filter((w) => canon(w) !== '' || w === '');
+  const a = words(input);
+  let best = null;
+  for (const ans of answers.filter(Boolean)) {
+    const b = words(ans);
+    const ca = a.map(canon), cb = b.map(canon);
+    const L = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) {
+      L[i][j] = ca[i] === cb[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    }
+    const ops = [];
+    let i = 0, j = 0;
+    while (i < a.length || j < b.length) {
+      if (i < a.length && j < b.length && ca[i] === cb[j]) { ops.push({ op: 'same', w: b[j] }); i++; j++; }
+      else if (j < b.length && (i >= a.length || L[i][j + 1] >= L[i + 1][j])) ops.push({ op: 'add', w: b[j++] });
+      else ops.push({ op: 'del', w: a[i++] });
+    }
+    const cost = ops.filter((o) => o.op !== 'same').length;
+    if (!best || cost < best.cost) best = { cost, ops, answer: ans };
+  }
+  return best ? { ops: best.ops, answer: best.answer } : { ops: [], answer: '' };
+}
+
 /* ---------- content ---------- */
 export function validateLesson(list, lessonId) {
   const w = [];
@@ -60,6 +87,12 @@ export function validateLesson(list, lessonId) {
       } else if (q.type === 'error_correction') {
         if (findSpan(c.flawed_sentence.split(/\s+/), c.target_error) < 0) w.push(`${id}: target_error "${c.target_error}" not found in flawed_sentence.`);
         if (!c.correct_replacement) w.push(`${id}: no correct_replacement.`);
+      } else if (q.type === 'choice') {
+        if (!Array.isArray(c.options) || c.options.length < 2) w.push(`${id}: a choice needs at least two options.`);
+        const right = c.correct_options || [];
+        if (!right.length) w.push(`${id}: no correct_options.`);
+        right.forEach((o) => { if (!c.options.includes(o)) w.push(`${id}: correct option "${o}" is not one of the options.`); });
+        if (!c.multiple && right.length > 1) w.push(`${id}: several correct_options but "multiple" is not set.`);
       } else if (q.type === 'micro_translation') {
         if (!c.correct_translation) w.push(`${id}: no correct_translation.`);
         if (!String(c.surrounding_context || '').includes('[ ... ]')) w.push(`${id}: surrounding_context has no "[ ... ]" slot.`);
@@ -81,16 +114,17 @@ export function usableQuestions(list, lessonId) {
 }
 
 // Scheduling units: 'r:<rule>' for big rules, 'q:<lesson>/<id>' otherwise. Order follows the content order.
+// Exercises of a lesson with "cards": "exercise" in its manifest entry (q.ownCard) always get their own card.
 export function buildUnits(questions, min = RULE_CARD_MIN) {
   const groups = new Map();
   questions.forEach((q, i) => {
-    const p = q.target_rules[0] || '';
+    const p = q.ownCard ? `\0${q.key}` : q.target_rules[0] || '';
     if (!groups.has(p)) groups.set(p, []);
     groups.get(p).push({ q, i });
   });
   const units = [];
   for (const [rule, items] of groups) {
-    if (rule && items.length >= min) units.push({ key: `r:${rule}`, kind: 'rule', rule, questions: items.map((x) => x.q), order: items[0].i });
+    if (rule && !rule.startsWith('\0') && items.length >= min) units.push({ key: `r:${rule}`, kind: 'rule', rule, questions: items.map((x) => x.q), order: items[0].i });
     else for (const { q, i } of items) units.push({ key: `q:${q.key}`, kind: 'q', rule: q.target_rules[0], questions: [q], order: i });
   }
   return units.sort((a, b) => a.order - b.order);
@@ -98,6 +132,8 @@ export function buildUnits(questions, min = RULE_CARD_MIN) {
 
 // Which part of the app an exercise belongs to: "section": "wortschatz" on the lesson in
 // data/lessons.json, or "category": "wortschatz" on the exercise, puts it under Wortschatz.
+// Fields a lesson's manifest entry passes on to its exercises.
+export const fromManifest = (lesson, q) => ({ ...q, section: sectionOf(lesson, q), ...(lesson.cards === 'exercise' ? { ownCard: true } : {}) });
 export const sectionOf = (lesson, q) => ((lesson?.section || q?.category) === 'wortschatz' ? 'vocab' : 'grammar');
 
 /* ---------- vocabulary ---------- */

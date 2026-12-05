@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matches, findSpan, buildUnits, mergeStores, normalizeStore, defaultStore, validateLesson, usableQuestions } from '../lib.js';
+import { matches, findSpan, buildUnits, mergeStores, normalizeStore, defaultStore, validateLesson, usableQuestions, wordDiff, fromManifest } from '../lib.js';
 
 test('answers ignore case, punctuation, hyphens and ß/ss', () => {
   assert.ok(matches('ist', ['Ist']));
@@ -92,4 +92,32 @@ test('lessons go to Wortschatz by lesson "section" or exercise "category"', () =
   assert.equal(sectionOf({}, { category: 'wortschatz' }), 'vocab');
   assert.equal(sectionOf({}, { category: 'grammatik' }), 'grammar');
   assert.equal(sectionOf({ id: 'passiv-ersatz' }, {}), 'grammar');
+});
+
+test('lessons with "cards": "exercise" give every exercise its own card', () => {
+  const own = [1, 2, 3, 4, 5].map((i) => fromManifest({ cards: 'exercise' }, q(`o${i}`, ['r'])));
+  const shared = [1, 2, 3, 4, 5].map((i) => fromManifest({}, q(`s${i}`, ['r'])));
+  const keys = buildUnits([...own, ...shared], 5).map((u) => u.key);
+  assert.deepEqual(keys, ['q:L/o1', 'q:L/o2', 'q:L/o3', 'q:L/o4', 'q:L/o5', 'r:r']);
+});
+
+test('choice exercises are validated', () => {
+  const ok = { question_id: 'c', type: 'choice', target_rules: ['r'], content: { options: ['a', 'b'], correct_options: ['a'] } };
+  assert.deepEqual(validateLesson([ok], 'L'), []);
+  const bad = [
+    { ...ok, question_id: 'c1', content: { options: ['a'], correct_options: ['a'] } },
+    { ...ok, question_id: 'c2', content: { options: ['a', 'b'], correct_options: ['z'] } },
+    { ...ok, question_id: 'c3', content: { options: ['a', 'b'], correct_options: ['a', 'b'] } },
+  ];
+  assert.equal(validateLesson(bad, 'L').length, 3);
+  assert.deepEqual(validateLesson([{ ...ok, content: { options: ['a', 'b'], correct_options: ['a', 'b'], multiple: true } }], 'L'), []);
+});
+
+test('wordDiff marks wrong and missing words against the closest answer', () => {
+  const d = wordDiff('er sei gar nicht in der Stadt', ['er sei vom 4. bis 6. November gar nicht in der Stadt gewesen', 'völlig anders']);
+  assert.equal(d.answer, 'er sei vom 4. bis 6. November gar nicht in der Stadt gewesen');
+  assert.deepEqual(d.ops.filter((o) => o.op === 'add').map((o) => o.w), ['vom', '4.', 'bis', '6.', 'November', 'gewesen']);
+  assert.equal(d.ops.filter((o) => o.op === 'del').length, 0);
+  const e = wordDiff('Sie hat verschlafen', ['Sie wird verschlafen haben']);
+  assert.deepEqual(e.ops.map((o) => o.op), ['same', 'add', 'del', 'same', 'add']);
 });
