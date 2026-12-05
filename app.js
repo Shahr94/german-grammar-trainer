@@ -201,7 +201,7 @@ function renderSectionHome(sec) {
   const st = sectionStats(sec);
   const intro = sec.id === 'grammar'
     ? `${secQs(sec).length} exercises · ${st.total} FSRS cards · target retention ${Math.round(store.settings.retention * 100)}%`
-    : `${[secQs(sec).length ? `${secQs(sec).length} exercises` : '', words.length ? `${words.filter(enabled).length} words` : ''].filter(Boolean).join(' · ')} · target retention ${Math.round(store.settings.retention * 100)}%`;
+    : [secQs(sec).length ? `${secQs(sec).length} exercises` : '', words.length ? `${words.filter(enabled).length} words` : '', `target retention ${Math.round(store.settings.retention * 100)}%`].filter(Boolean).join(' · ');
   const warn = sec.id === 'grammar' ? warnings : vocabWarnings;
   put(app,
     h('p', { class: 'crumb' }, h('a', { href: '#' , onclick: (e) => { e.preventDefault(); go(''); } }, '← Start')),
@@ -211,7 +211,8 @@ function renderSectionHome(sec) {
       h('div', { class: 'stats' },
         stat(st.due, 'due now'), stat(st.fresh, 'new today'), stat(`${st.started}/${st.total}`, 'cards started'), stat(st.reviewsToday, 'reviews today')),
       h('div', { class: 'row' },
-        h('button', { class: 'btn primary big', onclick: () => startReview(sec), disabled: !st.canStart }, st.canStart ? `Start review (${st.due + st.fresh})` : 'All done for now'),
+        h('button', { class: 'btn primary big', onclick: () => startReview(sec), disabled: !st.canStart }, st.canStart ? `Start review (${st.due + st.fresh})` : st.total ? 'All done for now' : `No ${sec.item}s yet`),
+        !st.total ? h('span', { class: 'muted small' }, 'Connect your private lessons under Settings on the start page, or add lessons to this repository.') : null,
         !st.canStart && st.upcoming ? h('span', { class: 'muted' }, `Next review in ${formatInterval(st.upcoming - Date.now())}`) : null,
         !st.canStart && unseenUnits(sec).length ? h('span', { class: 'muted small' }, `Daily new limit reached – raise it in Settings on the start page to learn more today, or use Practise below.`) : null)),
     renderLessons(sec), secQs(sec).length ? renderRuleTable(sec) : null, sec.id === 'vocab' ? renderDecks() : null,

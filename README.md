@@ -12,7 +12,7 @@ Then open http://localhost:8000. Double-clicking `index.html` does not work, bec
 
 ## Adding a lesson
 
-1. Save the exercises as `data/lessons/<name>.json`, in the same format as `passiv-ersatz.json`.
+1. Save the exercises as `data/lessons/<name>.json`: a JSON array of exercises (`question_id`, `type`, `target_rules`, `content`, `explanation_markdown`; see `lib.js` for the four types).
 2. Add a line for it to `data/lessons.json`:
    `{ "id": "<name>", "title": "Readable title", "file": "lessons/<name>.json" }`
 3. Optionally, add display names for new rule ids to `data/rules.json`.
@@ -29,7 +29,7 @@ Optional fields for other correct answers: `accepted_answers` (on a cloze gap), 
 
 ## Adding vocabulary
 
-1. Save the words as `data/vocab/<name>.json`, a JSON array like `data/vocab/starter.json`:
+1. Save the words as `data/vocab/<name>.json`, a JSON array of entries like this:
    ```json
    { "word_id": "w001", "german": "die Entscheidung", "english": "decision",
      "plural": "die Entscheidungen", "word_type": "Nomen", "forms": "…",
