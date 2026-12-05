@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matches, findSpan, buildUnits, mergeStores, normalizeStore, defaultStore, validateLesson, usableQuestions, wordDiff, fromManifest } from '../lib.js';
+import { matches, findSpan, buildUnits, mergeStores, normalizeStore, defaultStore, validateLesson, usableQuestions, wordDiff, fromManifest, validateDialogue, dialogueLines, firstLetters, halfHidden } from '../lib.js';
 
 test('answers ignore case, punctuation, hyphens and ß/ss', () => {
   assert.ok(matches('ist', ['Ist']));
@@ -120,4 +120,33 @@ test('wordDiff marks wrong and missing words against the closest answer', () => 
   assert.equal(d.ops.filter((o) => o.op === 'del').length, 0);
   const e = wordDiff('Sie hat verschlafen', ['Sie wird verschlafen haben']);
   assert.deepEqual(e.ops.map((o) => o.op), ['same', 'add', 'del', 'same', 'add']);
+});
+
+const dlg = () => ({
+  roles: { A: 'Anna', B: 'Ben' },
+  lines: [{ id: '1', role: 'A', text: 'Hallo!' }, { id: '2', role: 'B', text: 'Ich habe keine Zeit.', accepted: ['Keine Zeit.'] }],
+  variants: [{ id: 'v', direction: 'Ihr seid zu zweit.', lines: { 2: { text: 'Wir haben keine Zeit.', hint: 'wir' } } }],
+});
+test('dialogues are validated', () => {
+  assert.deepEqual(validateDialogue(dlg(), 'D'), []);
+  assert.equal(validateDialogue([], 'D').length, 1);
+  const bad = dlg();
+  bad.lines.push({ id: '2', role: 'C', text: '' });
+  bad.variants.push({ id: 'v', lines: { 9: 'x' } });
+  const w = validateDialogue(bad, 'D').join('\n');
+  for (const x of ['duplicate line id', 'role "C"', 'no text', 'duplicate id', 'no direction', 'line "9" does not exist']) assert.ok(w.includes(x), x);
+});
+test('a variant replaces only its lines, with its own accepted answers', () => {
+  const [a, b] = dialogueLines(dlg(), 'v');
+  assert.equal(a.text, 'Hallo!');
+  assert.equal(a.changed, false);
+  assert.deepEqual([b.text, b.hint, b.changed, b.accepted], ['Wir haben keine Zeit.', 'wir', true, []]);
+  assert.deepEqual(dialogueLines(dlg())[1].accepted, ['Keine Zeit.']);
+});
+test('cue masks: first letters and half the words', () => {
+  assert.equal(firstLetters('Ich wäre gern schon um 7 Uhr gekommen.'), 'I w g s u 7 U g.');
+  assert.equal(firstLetters('„Das kommt nicht in Frage!“'), '„D k n i F!“');
+  const half = halfHidden('Ich wäre gern schon um 7 Uhr gekommen.', 'x').split(' ');
+  assert.equal(half.filter((t) => t.includes('__')).length, 4);
+  assert.ok(half[half.length - 1].endsWith('.'), 'punctuation stays');
 });

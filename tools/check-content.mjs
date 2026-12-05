@@ -4,7 +4,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { validateLesson, usableQuestions, buildUnits, validateDeck, usableWords, fromManifest } from '../lib.js';
+import { validateLesson, usableQuestions, buildUnits, validateDeck, usableWords, fromManifest, validateDialogue } from '../lib.js';
 
 const roots = [{ url: new URL('../data/', import.meta.url), name: 'public' },
   ...process.argv.slice(2).map((p) => ({ url: pathToFileURL(resolve(p) + '/'), name: p }))];
@@ -16,6 +16,8 @@ const rules = {};
 const lessonIds = new Set();
 const deckIds = new Set();
 let wordCount = 0;
+const dialogueIds = new Set();
+let dialogueCount = 0;
 
 for (const root of roots) {
   console.log(`— ${root.name}`);
@@ -47,6 +49,18 @@ for (const root of roots) {
     wordCount += ws.length;
     console.log(`${w.length ? '!' : '✓'} deck ${d.id}: ${ws.length} words`);
   }
+  const dlgs = existsSync(at('dialogues.json')) ? readJson(at('dialogues.json')) : [];
+  for (const m of dlgs) {
+    if (dialogueIds.has(m.id)) fail(`duplicate dialogue id "${m.id}"`);
+    dialogueIds.add(m.id);
+    if (!existsSync(at(m.file))) { fail(`dialogue ${m.id}: file ${m.file} not found`); continue; }
+    let d;
+    try { d = readJson(at(m.file)); } catch (e) { fail(`dialogue ${m.id}: invalid JSON – ${e.message}`); continue; }
+    const w = validateDialogue(d, m.id);
+    w.forEach((x) => fail(x));
+    dialogueCount++;
+    console.log(`${w.length ? '!' : '✓'} dialogue ${m.id}: ${d.lines?.length || 0} lines, ${d.variants?.length || 0} variant(s)`);
+  }
 }
 
 const missing = [...new Set(all.flatMap((q) => [...q.target_rules, ...(q.content.interactions || []).map((i) => i.rule_trigger)]))].filter((r) => r && !rules[r]);
@@ -55,4 +69,5 @@ const gram = all.filter((q) => q.section === 'grammar');
 const units = buildUnits(gram);
 console.log(`→ Grammatik: ${gram.length} exercises, ${units.length} FSRS cards (${units.filter((u) => u.kind === 'rule').map((u) => `${u.rule}×${u.questions.length}`).join(', ') || 'no rule cards'})`);
 console.log(`→ Wortschatz: ${all.length - gram.length} exercises (one card each), ${wordCount} words`);
+console.log(`→ Dialoge: ${dialogueCount}`);
 process.exit(problems ? 1 : 0);

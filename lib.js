@@ -220,3 +220,67 @@ export function mergeStores(a, b) {
   out.settingsUpdatedAt = Math.max(a.settingsUpdatedAt || 0, b.settingsUpdatedAt || 0);
   return out;
 }
+
+/* ---------- dialogues ---------- */
+// A dialogue file is an object: { situation?, roles: { A: 'Name', B: 'Name' }, lines: [{ id, role, text, accepted?, en?, note? }],
+// variants?: [{ id, direction, lines: { <lineId>: 'new text' | { text, accepted?, hint? } } }] }.
+// Cards: 'd:<dialogue>/<lineId>' per line, 'D:<dialogue>/<role>' for a full run in one role.
+export function validateDialogue(d, id) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return [`${id}: file is not a JSON object.`];
+  const w = [];
+  const roles = d.roles && typeof d.roles === 'object' ? Object.keys(d.roles) : [];
+  if (roles.length < 2) w.push(`${id}: needs at least two roles.`);
+  if (!Array.isArray(d.lines) || d.lines.length < 2) return [...w, `${id}: needs at least two lines.`];
+  const ids = new Set();
+  d.lines.forEach((l, i) => {
+    const lid = `${id}/${l?.id ?? `#${i}`}`;
+    if (l?.id == null || l.id === '') w.push(`${lid}: missing id.`);
+    else if (ids.has(String(l.id))) w.push(`${lid}: duplicate line id.`);
+    ids.add(String(l?.id));
+    if (!roles.includes(l?.role)) w.push(`${lid}: role "${l?.role}" is not one of ${roles.join(', ')}.`);
+    if (!l?.text) w.push(`${lid}: no text.`);
+  });
+  roles.forEach((r) => { if (!d.lines.some((l) => l.role === r)) w.push(`${id}: role ${r} has no lines.`); });
+  const vids = new Set();
+  (d.variants || []).forEach((v, i) => {
+    const vid = `${id}/variant ${v?.id ?? `#${i}`}`;
+    if (!v?.id || vids.has(v.id)) w.push(`${vid}: missing or duplicate id.`);
+    vids.add(v?.id);
+    if (!v?.direction) w.push(`${vid}: no direction (what has changed).`);
+    Object.entries(v?.lines || {}).forEach(([k, x]) => {
+      if (!ids.has(k)) w.push(`${vid}: line "${k}" does not exist.`);
+      if (!(typeof x === 'string' ? x : x?.text)) w.push(`${vid}: line "${k}" has no text.`);
+    });
+  });
+  return w;
+}
+// The dialogue's lines with a variant's changes applied: [{ id, role, text, accepted, en, note, hint, changed }].
+export function dialogueLines(d, variantId = null) {
+  const v = variantId ? (d.variants || []).find((x) => x.id === variantId) : null;
+  return d.lines.map((l) => {
+    const o = v?.lines?.[String(l.id)];
+    const ch = o == null ? null : typeof o === 'string' ? { text: o } : o;
+    return { ...l, id: String(l.id), accepted: ch ? ch.accepted || [] : l.accepted || [], text: ch ? ch.text : l.text,
+      hint: ch?.hint || null, changed: !!ch, en: ch ? null : l.en };
+  });
+}
+// Cue-ladder masks. Step 1: first letters ("I w g s u 7 U g."). Step 2: about half the words hidden.
+const lineTokens = (text) => text.trim().split(/\s+/);
+export function firstLetters(text) {
+  return lineTokens(text).map((t) => {
+    const m = t.match(/^([^\p{L}\p{N}]*)([\p{L}\p{N}][\p{L}\p{N}'’-]*)(.*)$/u);
+    if (!m) return t;
+    return m[1] + (/^\p{N}+$/u.test(m[2]) ? m[2] : m[2][0]) + m[3];
+  }).join(' ');
+}
+export function halfHidden(text, seed = '') {
+  const toks = lineTokens(text);
+  let hash = 0;
+  for (const c of seed) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  const hide = toks.map((_, i) => (i + hash) % 2 === 0); // every other word; the seed picks which half
+  return toks.map((t, i) => {
+    if (!hide[i]) return t;
+    const m = t.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u);
+    return m[1] + '_'.repeat(Math.max(2, m[2].length)) + m[3];
+  }).join(' ');
+}

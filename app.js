@@ -3,7 +3,9 @@ import { fsrs, generatorParameters, createEmptyCard, Rating } from './vendor/ts-
 import {
   TYPES, RULE_CARD_MIN, MAX_LOGS, matches, stripPunct, findSpan, validateLesson, usableQuestions,
   buildUnits, sectionOf, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord, wordDiff, fromManifest,
+  validateDialogue,
 } from './lib.js';
+import { initDialogues } from './dialogue.js';
 
 const STORE_KEY = 'grammatik-trainer.v1';
 const SYNC_KEY = 'grammatik-trainer.sync';
@@ -27,6 +29,9 @@ let words = [];        // all usable vocabulary items
 let wordUnits = [];    // one FSRS card per word
 let vocabWarnings = [];
 let vocabExUnits = [];  // vocabulary exercises: one card each (each tests different words)
+let dialogues = [];    // [{ id, title, private, roles, lines, variants?, situation? }]
+let dialogueWarnings = [];
+let dlg = null;        // dialogue trainer (dialogue.js)
 const sectionOfKey = new Map(); // question/word key → 'grammar' | 'vocab'
 let ruleLabels = {};
 let store;
@@ -93,7 +98,7 @@ const SECTIONS = {
   vocab: { id: 'vocab', title: 'Wortschatz', sub: 'Vocabulary', hash: '#wortschatz', units: () => [...vocabExUnits, ...wordUnits],
     dayKey: () => `w:${today()}`, limit: () => store.settings.newWordsPerDay, item: 'word' },
 };
-const secOfLog = (l) => (l.kind === 'vocab' || String(l.unit || '').startsWith('w:') ? 'vocab' : sectionOfKey.get(l.q) || 'grammar');
+const secOfLog = (l) => (l.kind === 'dialogue' ? 'dialogue' : l.kind === 'vocab' || String(l.unit || '').startsWith('w:') ? 'vocab' : sectionOfKey.get(l.q) || 'grammar');
 
 /* ---------- scheduling ---------- */
 const enabled = (q) => !store.settings.disabledLessons.includes(q.lesson);
@@ -158,7 +163,10 @@ function route() {
   syncNow();
   const h0 = location.hash.split('/')[0];
   const sec = Object.values(SECTIONS).find((x) => x.hash === h0);
-  if (location.hash.includes('/')) history.replaceState(null, '', sec ? sec.hash : location.pathname);
+  const isDlg = h0 === '#dialoge';
+  if (location.hash.includes('/')) history.replaceState(null, '', sec ? sec.hash : isDlg ? '#dialoge' : location.pathname);
+  current = null;
+  if (isDlg) return dlg.renderHome();
   sec ? renderSectionHome(sec) : renderStart();
 }
 function go(hash) {
@@ -180,7 +188,7 @@ function renderStart() {
     h('section', { class: 'card' },
       h('h1', {}, 'Guten Tag!'),
       h('p', { class: 'muted' }, 'What do you want to practise?'),
-      h('div', { class: 'tiles' }, Object.values(SECTIONS).map(sectionTile))),
+      h('div', { class: 'tiles' }, Object.values(SECTIONS).map(sectionTile), dialogueTile())),
     renderSettings());
 }
 function sectionTile(sec) {
@@ -192,6 +200,15 @@ function sectionTile(sec) {
     h('span', { class: `tile-count${todo ? ' has' : ''}` },
       !st.total ? `No ${sec.item}s yet` : todo ? `${st.due} due · ${st.fresh} new` : 'All done for now'),
     h('span', { class: 'muted small' }, st.total ? `${st.started}/${st.total} cards started` : ''));
+}
+
+function dialogueTile() {
+  const st = dlg.stats();
+  return h('a', { class: 'tile', href: '#dialoge' },
+    h('span', { class: 'tile-title' }, 'Dialoge'),
+    h('span', { class: 'muted small' }, 'Speaking: learn a role'),
+    h('span', { class: `tile-count${st.due ? ' has' : ''}` }, !st.count ? 'No dialogues yet' : st.due ? `${st.due} due` : 'All done for now'),
+    h('span', { class: 'muted small' }, st.count ? `${st.count} dialogue(s)` : ''));
 }
 
 /* ---------- section pages ---------- */
@@ -220,7 +237,11 @@ function renderSectionHome(sec) {
       h('details', {}, h('summary', {}, `Content check: ${warn.length} issue(s)`),
         h('ul', { class: 'warnings' }, warn.map((w) => h('li', {}, w))))) : null);
 }
-function rerender() { view in SECTIONS ? renderSectionHome(SECTIONS[view]) : renderStart(); }
+function rerender() {
+  if (view === 'dialogue-session') return; // never interrupt a dialogue (sync can finish in the middle of one)
+  if (view === 'dialogues') return dlg.renderHome();
+  view in SECTIONS ? renderSectionHome(SECTIONS[view]) : renderStart();
+}
 const secQs = (sec) => questions.filter((q) => q.section === sec.id && enabled(q));
 const stat = (v, label) => h('div', { class: 'stat' }, h('b', {}, v), h('span', {}, label));
 
@@ -993,7 +1014,7 @@ document.getElementById('home-link').addEventListener('click', () => go(''));
 /* ---------- boot ---------- */
 async function loadJson(path) {
   const res = await fetch(path, { cache: 'no-cache' });
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`${path}: HTTP ${res.status}`), { status: res.status });
   try { return await res.json(); } catch (e) { throw new Error(`${path} is not valid JSON (${e.message})`); }
 }
 // A content source is the public data/ folder or the private repository; both have the same layout:
@@ -1035,6 +1056,20 @@ async function loadSource(read, isPrivate) {
       decks.push({ id: d.id, title: d.title || d.id, private: isPrivate, count: ws.length });
     } catch (err) { vocabWarnings.push(`Deck "${d.id}"${tag} could not be loaded: ${err.message}`); }
   }
+  const dlgManifest = await read('dialogues.json').catch((err) => {
+    if (err.status !== 404) dialogueWarnings.push(`dialogues.json${tag}: ${err.message}`);
+    return [];
+  });
+  for (const m of dlgManifest) {
+    if (dialogues.some((d) => d.id === m.id)) { dialogueWarnings.push(`Dialogue id "${m.id}"${tag} is already used – skipped.`); continue; }
+    try {
+      const d = await read(m.file);
+      const w = validateDialogue(d, m.id);
+      dialogueWarnings.push(...w);
+      if (!w.length) dialogues.push({ ...d, id: m.id, title: m.title || d.title || m.id, private: isPrivate });
+      else dialogueWarnings.push(`Dialogue "${m.id}"${tag} was skipped until these issues are fixed.`);
+    } catch (err) { dialogueWarnings.push(`Dialogue "${m.id}"${tag} could not be loaded: ${err.message}`); }
+  }
 }
 const readPublic = (path) => loadJson(`data/${path}`);
 
@@ -1058,6 +1093,13 @@ async function boot() {
   units = buildUnits(questions.filter((q) => q.section === 'grammar'));
   vocabExUnits = buildUnits(questions.filter((q) => q.section === 'vocab'), Infinity);
   wordUnits = buildWordUnits(words);
+  dlg = initDialogues({
+    h, put, add, md, textWithBreaks, textInput, umlautKeys, Rating, createEmptyCard, formatInterval, RATINGS, MAX_LOGS, app, meta, go,
+    getStore: () => store, save, getScheduler: () => scheduler,
+    dialogues: () => dialogues, warnings: () => dialogueWarnings,
+    view: () => view, setView: (v) => { view = v; session = null; current = null; },
+    isOpen: (id) => openPanels.has(id), setOpen: (id, open) => (open ? openPanels.add(id) : openPanels.delete(id)),
+  });
   route(); // also syncs
 }
 boot();

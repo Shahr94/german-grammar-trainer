@@ -51,6 +51,31 @@ A wrong rewrite of several words is shown word by word against the closest accep
 
 Each word is one FSRS card (`w:<deck>/<word_id>`). The review shows the English and you type the German. A right word with a missing or wrong article counts as wrong, and the app tells you which article it should be.
 
+## Dialogues
+
+The **Dialoge** section is for learning a role in a dialogue, the way actors learn their lines.
+
+**How it works:**
+- **Read-through:** listen to the whole scene, line by line.
+- **Learning a role:** each of your lines climbs four steps: full line → first letters → half the words → cue only. A wrong answer moves the line one step down.
+- **After learning:** a line that passes "cue only" gets its own FSRS card. A full run of the scene in one role gets one more card.
+- **Variation runs:** the same scene with some details changed (who, gender, *du/Sie*, real or unreal). You adapt your lines from memory. Due scene reviews alternate between the original and its variants.
+- **Answering:** by speaking, by typing, or by saying it and then revealing. Speaking uses the browser's speech recognition, so it needs Chrome, Edge or Safari, not Firefox. Hands-free mode listens after each cue and moves on automatically.
+- **Settings per device:** the answer mode, voices and speed are saved on each device and not synced.
+
+**Adding a dialogue:**
+1. Save it as `data/dialogues/<id>.json`:
+   ```json
+   { "situation": "…", "roles": { "V": "Vermieterin", "M": "Mieter/in" },
+     "lines": [ { "id": "1", "role": "V", "text": "…", "accepted": ["…"], "en": "…", "note": "…" } ],
+     "variants": [ { "id": "wir", "direction": "Sie kommen zu zweit.",
+       "lines": { "2": "changed text", "8": { "text": "…", "accepted": ["…"], "hint": "…" } } } ] }
+   ```
+   Only `roles` and `lines` (with `id`, `role`, `text`) are required. A variant lists only the lines it changes.
+2. Add it to `data/dialogues.json`: `{ "id": "<id>", "title": "…", "file": "dialogues/<id>.json" }`.
+
+Dialogues from books go in the private repository, with the same layout. Never change a line id once you've practised the dialogue, because progress is stored per line id.
+
 ## Private lessons
 
 Content that must not be published (for example exercises copied from a textbook) lives in a separate **private** GitHub repository with the same layout as `data/`:

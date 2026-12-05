@@ -204,3 +204,22 @@ a { color: var(--accent); }
 .diff del { color: var(--bad); background: var(--bad-bg); text-decoration: line-through; border-radius: 4px; padding: 0 2px; }
 .diff ins { color: var(--ok); background: var(--ok-bg); text-decoration: none; font-weight: 600; border-radius: 4px; padding: 0 2px; }
 .question { font-size: 19px; line-height: 1.5; margin: 8px 0 12px; }
+
+/* dialogues */
+.script { display: grid; gap: 6px; margin: 8px 0 14px; }
+.script-line { padding: 8px 12px; border-radius: 10px; background: var(--surface-2); border-left: 4px solid var(--border); line-height: 1.5; }
+.script-line.role-0 { border-left-color: var(--accent); }
+.script-line.role-1 { border-left-color: var(--warn); }
+.script-line.own { background: var(--surface); outline: 1px solid var(--border); }
+.script-line.now { outline: 2px solid var(--accent); }
+.script-line .speaker { display: block; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.script-line .line-text { font-size: 17px; }
+.mask { font-size: 19px; letter-spacing: .02em; display: block; margin-top: 2px; }
+.context.direction { color: var(--text); border-left-color: var(--warn); background: var(--warn-bg); }
+.btn.mic { font-size: 17px; padding: 10px 18px; }
+.btn.mic.on { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+.btn.ok-btn { border-color: var(--ok); color: var(--ok); }
+.btn.bad-btn { border-color: var(--bad); color: var(--bad); }
+.dlg-roles td { vertical-align: middle; }
+.dlg-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+label.check { display: flex; gap: 8px; align-items: center; }

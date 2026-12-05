@@ -1,0 +1,56 @@
+{
+  "situation": "Sie besichtigen eine Wohnung. Die Vermieterin zeigt sie Ihnen.",
+  "roles": { "V": "Vermieterin", "M": "Mieter/in" },
+  "lines": [
+    { "id": "1", "role": "V", "text": "Guten Tag! Sie kommen sicher wegen der Wohnung, oder?", "en": "Hello! You're here about the flat, I suppose?" },
+    { "id": "2", "role": "M", "text": "Ja, genau. Ich würde mir gern die Wohnung im dritten Stock ansehen.", "en": "Yes, exactly. I'd like to see the flat on the third floor.",
+      "note": "*würde … gern* + Infinitiv: a polite wish (Konjunktiv II)." },
+    { "id": "3", "role": "V", "text": "Gern, kommen Sie herein. Das hier ist das Wohnzimmer – frisch renoviert.", "en": "Of course, come in. This is the living room – freshly renovated." },
+    { "id": "4", "role": "M", "text": "Das gefällt mir sehr. Könnten Sie mir sagen, wie hoch die Nebenkosten sind?", "en": "I like it a lot. Could you tell me how high the utility costs are?",
+      "note": "*Könnten Sie …?* – a polite question. Indirect question: the verb goes to the end (*wie hoch die Nebenkosten **sind***)." },
+    { "id": "5", "role": "V", "text": "Ungefähr 180 Euro im Monat, die Heizung ist schon dabei.", "en": "About 180 euros a month, heating included." },
+    { "id": "6", "role": "M", "text": "Wäre es möglich, dass ich meinen Hund mitbringe? Er ist sehr ruhig.", "en": "Would it be possible for me to bring my dog? He's very quiet.",
+      "note": "*Wäre es möglich, dass …?* – a polite request." },
+    { "id": "7", "role": "V", "text": "Ein kleiner Hund wäre kein Problem. Wann möchten Sie denn einziehen?", "en": "A small dog wouldn't be a problem. When would you like to move in?" },
+    { "id": "8", "role": "M", "text": "Am liebsten zum Ersten. Ich müsste nur noch meine alte Wohnung kündigen.", "en": "Ideally on the first. I'd just have to give notice on my old flat.",
+      "note": "*müsste* – Konjunktiv II of *müssen*: what would still be necessary." },
+    { "id": "9", "role": "V", "text": "Dann schicken Sie mir doch bitte Ihre Unterlagen per E-Mail.", "en": "Then please send me your documents by email." },
+    { "id": "10", "role": "M", "text": "Das mache ich. Vielen Dank, dass Sie sich Zeit genommen haben!", "accepted": ["Mache ich. Vielen Dank, dass Sie sich Zeit genommen haben!"],
+      "en": "I will. Thank you very much for taking the time!" }
+  ],
+  "variants": [
+    { "id": "wir", "direction": "Sie kommen zu zweit, mit Ihrem Partner oder Ihrer Partnerin. Sprechen Sie für beide (wir).",
+      "lines": {
+        "2": "Ja, genau. Wir würden uns gern die Wohnung im dritten Stock ansehen.",
+        "4": "Das gefällt uns sehr. Könnten Sie uns sagen, wie hoch die Nebenkosten sind?",
+        "6": "Wäre es möglich, dass wir unseren Hund mitbringen? Er ist sehr ruhig.",
+        "8": "Am liebsten zum Ersten. Wir müssten nur noch unsere alte Wohnung kündigen.",
+        "10": { "text": "Das machen wir. Vielen Dank, dass Sie sich Zeit genommen haben!", "accepted": ["Machen wir. Vielen Dank, dass Sie sich Zeit genommen haben!"] }
+      } },
+    { "id": "katze", "direction": "Sie haben keinen Hund, sondern eine Katze. Und bisher wohnen Sie in einem WG-Zimmer, nicht in einer Wohnung.",
+      "lines": {
+        "6": "Wäre es möglich, dass ich meine Katze mitbringe? Sie ist sehr ruhig.",
+        "7": "Eine kleine Katze wäre kein Problem. Wann möchten Sie denn einziehen?",
+        "8": "Am liebsten zum Ersten. Ich müsste nur noch mein altes WG-Zimmer kündigen."
+      } },
+    { "id": "du", "direction": "Die Vermieterin ist ungefähr so alt wie Sie und bietet sofort das Du an. Sie duzen sich.",
+      "lines": {
+        "1": "Hallo! Du kommst sicher wegen der Wohnung, oder?",
+        "3": "Gern, komm herein. Das hier ist das Wohnzimmer – frisch renoviert.",
+        "4": "Das gefällt mir sehr. Könntest du mir sagen, wie hoch die Nebenkosten sind?",
+        "7": "Ein kleiner Hund wäre kein Problem. Wann möchtest du denn einziehen?",
+        "9": "Dann schick mir doch bitte deine Unterlagen per E-Mail.",
+        "10": { "text": "Das mache ich. Vielen Dank, dass du dir Zeit genommen hast!", "accepted": ["Mache ich. Vielen Dank, dass du dir Zeit genommen hast!"] }
+      } },
+    { "id": "vergeben", "direction": "Die Wohnung ist leider schon vergeben. Sie sprechen darüber, was gewesen wäre.",
+      "lines": {
+        "7": { "text": "Es tut mir leid, aber die Wohnung habe ich gestern schon vergeben.", "hint": "Die Wohnung ist schon weg – seit gestern." },
+        "8": { "text": "Schade! Ich wäre am liebsten zum Ersten eingezogen.", "accepted": ["Schade! Ich wäre gern zum Ersten eingezogen."],
+               "hint": "am liebsten zum Ersten einziehen – jetzt nicht mehr möglich" },
+        "9": { "text": "Wenn Sie gestern angerufen hätten, hätte es vielleicht noch geklappt.", "hint": "gestern anrufen → vielleicht noch klappen" },
+        "10": { "text": "Hätte ich das nur gewusst! Trotzdem vielen Dank, dass Sie sich Zeit genommen haben.",
+                "accepted": ["Wenn ich das nur gewusst hätte! Trotzdem vielen Dank, dass Sie sich Zeit genommen haben."],
+                "hint": "Sie haben es nicht gewusst – bedauern Sie das und bedanken Sie sich trotzdem." }
+      } }
+  ]
+}
