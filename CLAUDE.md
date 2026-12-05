@@ -8,5 +8,6 @@
   3. Review the German. Fix wrong items, add `accepted_answers` for valid alternatives, and fix rule tags that don't match what a gap tests.
   4. Run `node tools/check-content.mjs` and `node --test tests/lib.test.mjs`.
 - The app has two sections, Grammatik (`data/lessons.json`) and Wortschatz (`data/vocab.json`, decks in `data/vocab/`). Vocabulary can be word decks (format in README) or exercise lessons in the grammar format with `"section": "wortschatz"` in `data/lessons.json`. Give vocabulary exercises a `topic` (a few broad themes per lesson) so the Topics table stays short. When given words in any format, convert them to that format. Check genders, plurals and verb forms, and add `accepted_answers` for real synonyms.
+- **Copyright:** this repository and its site are public. Never put content copied from textbooks or other copyrighted sources here. That goes into the owner's private content repository (layout and setup: README → Private lessons). Validate it with `node tools/check-content.mjs <path-to-private-clone>`. Lesson and deck ids must be unique across both repositories.
 - Never rename an existing lesson id, deck id, word_id or question_id, because progress is keyed by them.
 - Static site with no build step. It is deployed to GitHub Pages from `main` (repository root).

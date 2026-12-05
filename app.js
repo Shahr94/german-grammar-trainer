@@ -7,6 +7,7 @@ import {
 
 const STORE_KEY = 'grammatik-trainer.v1';
 const SYNC_KEY = 'grammatik-trainer.sync';
+const PRIVATE_KEY = 'grammatik-trainer.private'; // { repo: 'owner/name', token } for lessons kept in a private repository
 const GIST_FILE = 'grammatik-trainer-progress.json';
 const LEARN_AHEAD_MIN = 20; // when nothing is due, show learning cards due within this window
 const STATE_REVIEW = 2;
@@ -235,7 +236,7 @@ function renderLessons(sec) {
         changeSettings({ disabledLessons: [...off] });
         rerender();
       } }),
-      h('span', {}, l.title), h('span', { class: 'muted small' }, `${l.count} exercises`))));
+      h('span', {}, l.private ? '🔒 ' : '', l.title), h('span', { class: 'muted small' }, `${l.count} exercises`))));
 }
 
 // Grammar: one row per rule (scored per gap). Vocabulary: one row per topic – the exercise's
@@ -310,7 +311,7 @@ function renderDecks() {
               changeSettings({ disabledLessons: [...off] });
               rerender();
             } })),
-            h('td', {}, d.title),
+            h('td', {}, d.private ? '🔒 ' : '', d.title),
             h('td', {}, recall == null ? h('span', { class: 'muted' }, '–')
               : h('div', { class: `meter ${recall < 0.6 ? 'low' : recall < 0.85 ? 'mid' : ''}`, title: `${Math.round(recall * 100)}%` },
                 h('i', { style: `width:${Math.round(recall * 100)}%` }))),
@@ -323,6 +324,7 @@ function renderSettings() {
   const fileInput = h('input', { type: 'file', accept: 'application/json', style: 'display:none', onchange: importProgress });
   return h('section', { class: 'card settings' },
     panel('sync', 'Sync between devices', renderSyncSettings()),
+    panel('private', 'Private lessons', renderPrivateSettings()),
     panel('settings', 'Settings & backup',
       h('label', {}, 'New grammar cards per day',
         h('input', { type: 'number', min: 0, max: 200, value: store.settings.newPerDay,
@@ -856,6 +858,60 @@ function renderSyncSettings() {
 }
 document.addEventListener('visibilitychange', () => { if (syncState.token) syncNow(); });
 
+/* ---------- private lessons (a private GitHub repository) ---------- */
+let privateState = (() => { try { return JSON.parse(localStorage.getItem(PRIVATE_KEY)) || {}; } catch { return {}; } })();
+let privateStatus = { text: '', error: false };
+function savePrivateState() {
+  try { localStorage.setItem(PRIVATE_KEY, JSON.stringify(privateState)); } catch { /* ignore */ }
+}
+async function readPrivate(path, state = privateState) {
+  const url = `https://api.github.com/repos/${state.repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+  const res = await fetch(url, { cache: 'no-cache', headers: { Authorization: `Bearer ${state.token}`, Accept: 'application/vnd.github.raw+json' } });
+  if (!res.ok) {
+    const err = new Error(res.status === 404 ? `${path} not found` : res.status === 401 ? 'token invalid or expired'
+      : res.status === 403 ? 'token has no access to this repository' : `GitHub error ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  const text = await res.text();
+  try { return JSON.parse(text); } catch (e) { throw new Error(`${path} is not valid JSON (${e.message})`); }
+}
+function renderPrivateSettings() {
+  if (privateState.repo && privateState.token) {
+    return h('div', {},
+      h('p', {}, 'Lessons are also loaded from your private repository ', h('b', {}, privateState.repo), '. They’re marked 🔒 in the lesson lists.'),
+      h('p', { class: privateStatus.error ? 'sync-error' : 'muted small' }, privateStatus.text || ''),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => location.reload() }, 'Reload lessons'),
+        h('button', { class: 'btn', onclick: () => {
+          if (!confirm('Stop loading private lessons on this device? Your progress on them is kept and comes back when you reconnect.')) return;
+          privateState = {}; savePrivateState(); location.reload();
+        } }, 'Disconnect')));
+  }
+  const repoInput = h('input', { type: 'text', placeholder: 'owner/repository', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', class: 'token-input' });
+  const tokenInput = h('input', { type: 'password', placeholder: 'Paste token (starts with github_pat_)', autocomplete: 'off', class: 'token-input' });
+  const msg = h('p', { class: 'sync-error' });
+  return h('div', {},
+    h('p', {}, 'Lessons you can’t publish (for example from a textbook) live in a private GitHub repository. This app reads them with a read-only token, so nobody else can see them. Do this once on each device:'),
+    h('ol', { class: 'small' },
+      h('li', {}, h('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener' }, 'Create a fine-grained token'),
+        ': Repository access → Only select repositories → your private lessons repository. Permissions → Repository → Contents: Read-only. Pick the longest expiration offered.'),
+      h('li', {}, 'Enter the repository (for example ', h('code', {}, 'yourname/german-trainer-private'), ') and the token, then press Connect.')),
+    h('p', { class: 'muted small' }, 'The token can only read that one repository. It is stored only in this browser.'),
+    h('div', { class: 'row' }, repoInput),
+    h('div', { class: 'row' }, tokenInput,
+      h('button', { class: 'btn primary', onclick: async () => {
+        const state = { repo: repoInput.value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/+$/, ''), token: tokenInput.value.trim() };
+        if (!/^[\w.-]+\/[\w.-]+$/.test(state.repo) || !state.token) { msg.textContent = 'Enter the repository as owner/name and a token.'; return; }
+        msg.textContent = 'Checking…';
+        try {
+          await readPrivate('lessons.json', state).catch((e) => { if (e.status !== 404) throw e; });
+          privateState = state; savePrivateState(); location.reload();
+        } catch (e) { msg.textContent = `Could not connect: ${e.message}`; }
+      } }, 'Connect')),
+    msg);
+}
+
 /* ---------- keyboard ---------- */
 document.addEventListener('keydown', (e) => {
   if (!current) return;
@@ -878,42 +934,67 @@ async function loadJson(path) {
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
   try { return await res.json(); } catch (e) { throw new Error(`${path} is not valid JSON (${e.message})`); }
 }
+// A content source is the public data/ folder or the private repository; both have the same layout:
+// lessons.json, lessons/*.json, vocab.json, vocab/*.json, rules.json.
+async function loadSource(read, isPrivate) {
+  const tag = isPrivate ? ' (private)' : '';
+  const manifest = await read('lessons.json').catch((err) => {
+    if (err.status === 404 && isPrivate) return [];
+    if (!isPrivate) throw err;
+    warnings.push(`lessons.json${tag}: ${err.message}`); return [];
+  });
+  const lessonIds = new Set(lessons.map((l) => l.id));
+  for (const l of manifest) {
+    if (lessonIds.has(l.id)) { warnings.push(`Lesson id "${l.id}"${tag} is already used by another lesson – skipped. Give it a different id.`); continue; }
+    try {
+      const list = await read(l.file);
+      (sectionOf(l, Array.isArray(list) ? list[0] : null) === 'vocab' ? vocabWarnings : warnings).push(...validateLesson(list, l.id));
+      const qs = usableQuestions(list, l.id).map((q) => ({ ...q, section: sectionOf(l, q) }));
+      qs.forEach((q) => sectionOfKey.set(q.key, q.section));
+      questions.push(...qs);
+      for (const section of new Set(qs.map((q) => q.section))) {
+        lessons.push({ id: l.id, title: l.title || l.id, section, private: isPrivate, count: qs.filter((q) => q.section === section).length });
+      }
+    } catch (err) { warnings.push(`Lesson "${l.id}"${tag} could not be loaded: ${err.message}`); }
+  }
+  Object.assign(ruleLabels, await read('rules.json').catch(() => ({})));
+  const vocabManifest = await read('vocab.json').catch((err) => {
+    if (err.status !== 404) vocabWarnings.push(`vocab.json${tag}: ${err.message}`);
+    return [];
+  });
+  const deckIds = new Set(decks.map((d) => d.id));
+  for (const d of vocabManifest) {
+    if (deckIds.has(d.id)) { vocabWarnings.push(`Deck id "${d.id}"${tag} is already used – skipped.`); continue; }
+    try {
+      const list = await read(d.file);
+      vocabWarnings.push(...validateDeck(list, d.id));
+      const ws = usableWords(list, d.id);
+      words.push(...ws);
+      decks.push({ id: d.id, title: d.title || d.id, private: isPrivate, count: ws.length });
+    } catch (err) { vocabWarnings.push(`Deck "${d.id}"${tag} could not be loaded: ${err.message}`); }
+  }
+}
+const readPublic = (path) => loadJson(`data/${path}`);
+
 async function boot() {
   store = loadStore();
   makeScheduler();
-  let manifest;
-  try { manifest = await loadJson('data/lessons.json'); } catch (err) {
+  try { await loadSource(readPublic, false); } catch (err) {
     put(app, h('section', { class: 'card' },
       h('h2', {}, 'Could not load lessons'),
       h('p', {}, err.message),
       h('p', { class: 'muted' }, 'If you opened index.html by double-clicking, start a local server instead ("python3 -m http.server" in this folder) and open http://localhost:8000.')));
     return;
   }
-  for (const l of manifest) {
+  if (privateState.repo && privateState.token) {
+    const before = questions.length + words.length;
     try {
-      const list = await loadJson(`data/${l.file}`);
-      (sectionOf(l, Array.isArray(list) ? list[0] : null) === 'vocab' ? vocabWarnings : warnings).push(...validateLesson(list, l.id));
-      const qs = usableQuestions(list, l.id).map((q) => ({ ...q, section: sectionOf(l, q) }));
-      qs.forEach((q) => sectionOfKey.set(q.key, q.section));
-      questions.push(...qs);
-      for (const section of new Set(qs.map((q) => q.section))) {
-        lessons.push({ id: l.id, title: l.title || l.id, section, count: qs.filter((q) => q.section === section).length });
-      }
-    } catch (err) { warnings.push(`Lesson "${l.id}" could not be loaded: ${err.message}`); }
+      await loadSource(readPrivate, true);
+      privateStatus = { text: `Loaded ${questions.length + words.length - before} exercise(s)/word(s) from ${privateState.repo}.`, error: false };
+    } catch (err) { privateStatus = { text: `Could not load private lessons: ${err.message}`, error: true }; }
   }
   units = buildUnits(questions.filter((q) => q.section === 'grammar'));
   vocabExUnits = buildUnits(questions.filter((q) => q.section === 'vocab'), Infinity);
-  ruleLabels = await loadJson('data/rules.json').catch(() => ({}));
-  const vocabManifest = await loadJson('data/vocab.json').catch((err) => { vocabWarnings.push(`data/vocab.json: ${err.message}`); return []; });
-  for (const d of vocabManifest) {
-    try {
-      const list = await loadJson(`data/${d.file}`);
-      vocabWarnings.push(...validateDeck(list, d.id));
-      const ws = usableWords(list, d.id);
-      words.push(...ws);
-      decks.push({ id: d.id, title: d.title || d.id, count: ws.length });
-    } catch (err) { vocabWarnings.push(`Deck "${d.id}" could not be loaded: ${err.message}`); }
-  }
   wordUnits = buildWordUnits(words);
   route(); // also syncs
 }

@@ -42,6 +42,22 @@ Optional fields for other correct answers: `accepted_answers` (on a cloze gap), 
 
 Each word is one FSRS card (`w:<deck>/<word_id>`). The review shows the English and you type the German. A right word with a missing or wrong article counts as wrong, and the app tells you which article it should be.
 
+## Private lessons
+
+Content that must not be published (for example exercises copied from a textbook) lives in a separate **private** GitHub repository with the same layout as `data/`:
+
+```
+lessons.json   lessons/<name>.json   vocab.json   vocab/<name>.json   rules.json
+```
+
+All files are optional. Paths in `lessons.json` and `vocab.json` are relative to the repository root. On each device, open **Private lessons** on the start page and enter the repository (`owner/name`) and a fine-grained token with **Contents: Read-only** on that one repository. The app loads these lessons through the GitHub API and marks them 🔒. Lesson and deck ids must not repeat ids that are already used publicly.
+
+Check public and private content together:
+
+```bash
+node tools/check-content.mjs ../german-trainer-private
+```
+
 ## How scheduling works
 
 - **Cards:** a rule that is the first `target_rule` of 5 or more exercises gets one shared FSRS card. Each review shows a different sentence for it, the least recently seen one. Smaller rules get one card per exercise. If added lessons push a rule over 5, its new shared card starts from that rule's existing progress.
