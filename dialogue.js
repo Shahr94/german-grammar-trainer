@@ -28,31 +28,46 @@ export function initDialogues(ctx) {
   /* ---------- speech ---------- */
   const germanVoices = () => ('speechSynthesis' in window ? speechSynthesis.getVoices().filter((v) => /^de\b/i.test(v.lang)) : []);
   if ('speechSynthesis' in window) speechSynthesis.addEventListener?.('voiceschanged', () => { if (ctx.view() === 'dialogues') renderHome(); });
-  function voiceFor(d, role) {
+  const voiceByIndex = (idx) => {
     const vs = germanVoices();
     if (!vs.length) return null;
-    const idx = Object.keys(d.roles).indexOf(role);
-    const chosen = vs.find((v) => v.name === prefs.voices[idx]);
-    return chosen || vs[Math.min(idx, vs.length - 1)] || vs[0];
-  }
-  // Resolves when the line has been spoken (or straight away without speech synthesis).
-  function say(text, d, role) {
+    return vs.find((v) => v.name === prefs.voices[idx]) || vs[Math.min(idx, vs.length - 1)] || vs[0];
+  };
+  const voiceFor = (d, role) => voiceByIndex(Math.max(0, Object.keys(d.roles).indexOf(role)));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const live = new Set(); // utterances stay referenced until they end (Chrome stops reporting events for collected ones)
+  let lastCancel = 0;
+  let speechError = null;  // last voice that failed, shown in the settings
+  // One attempt; resolves with null when spoken, or with the error name.
+  function speakOnce(text, voice) {
     return new Promise((resolve) => {
-      if (!('speechSynthesis' in window)) return resolve();
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'de-DE';
+      u.lang = voice?.lang || 'de-DE';
       u.rate = Number(prefs.rate) || 1;
-      const v = d && voiceFor(d, role);
-      if (v) u.voice = v;
+      if (voice) u.voice = voice;
+      live.add(u);
       let done = false;
-      const finish = () => { if (!done) { done = true; clearTimeout(t); resolve(); } };
-      const t = setTimeout(finish, 1500 + text.length * 110 / u.rate);
-      u.onend = finish; u.onerror = finish;
-      speechSynthesis.cancel();
+      const finish = (err) => { if (!done) { done = true; clearTimeout(t); live.delete(u); resolve(err); } };
+      const t = setTimeout(() => finish(null), 3000 + text.length * 120 / u.rate); // safety net if no event ever comes
+      u.onend = () => finish(null);
+      u.onerror = (e) => finish(e?.error || 'error');
       speechSynthesis.speak(u);
     });
   }
-  const stopSpeech = () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); };
+  // Resolves when the line has been spoken (or straight away without speech synthesis). If the role's voice fails,
+  // the line is spoken again with the browser's default German voice, so no side of the dialogue goes silent.
+  async function say(text, d, role, voice = d ? voiceFor(d, role) : null) {
+    if (!('speechSynthesis' in window)) return;
+    if (speechSynthesis.speaking || speechSynthesis.pending) stopSpeech();
+    const since = Date.now() - lastCancel;
+    if (since < 200) await sleep(200 - since); // Chrome drops an utterance queued right after cancel()
+    const err = await speakOnce(text, voice);
+    if (err && err !== 'interrupted' && err !== 'canceled') {
+      if (voice) speechError = `The voice "${voice.name}" failed (${err}); the default German voice was used instead. Pick another voice below.`;
+      if (voice) await speakOnce(text, null);
+    }
+  }
+  function stopSpeech() { if ('speechSynthesis' in window) { speechSynthesis.cancel(); lastCancel = Date.now(); } }
   const sayBtn = (text, d, role) => h('button', { class: 'btn tiny', type: 'button', title: 'Listen', onclick: () => say(text, d, role) }, '🔊');
 
   /* ---------- progress ---------- */
@@ -143,10 +158,16 @@ export function initDialogues(ctx) {
         h('label', {}, 'Speed',
           h('select', { onchange: (e) => setPrefs({ rate: Number(e.target.value) }) },
             [0.7, 0.85, 1].map((v) => h('option', { value: v, selected: Number(prefs.rate) === v }, `${v}×`)))),
-        vs.length ? [0, 1].map((i) => h('label', {}, `Voice for role ${i + 1}`,
-          h('select', { onchange: (e) => setPrefs({ voices: { ...prefs.voices, [i]: e.target.value } }) },
-            vs.map((v, k) => h('option', { value: v.name, selected: (prefs.voices[i] || vs[Math.min(i, vs.length - 1)].name) === v.name || (!prefs.voices[i] && k === Math.min(i, vs.length - 1)) }, `${v.name} (${v.lang})`)))))
-          : h('p', { class: 'muted small' }, 'No German voice found on this device – partner lines are shown but not read aloud.')));
+        vs.length ? [0, 1].map((i) => h('label', {}, i ? 'Voice for the second role' : 'Voice for the first role',
+          h('span', { class: 'row' },
+            h('select', { onchange: (e) => { setPrefs({ voices: { ...prefs.voices, [i]: e.target.value } }); speechError = null; } },
+              vs.map((v) => h('option', { value: v.name, selected: voiceByIndex(i)?.name === v.name }, `${v.name} (${v.lang})${v.localService === false ? ' · online' : ''}`))),
+            h('button', { class: 'btn tiny', type: 'button', onclick: async () => {
+              await say(i ? 'Und ich spreche die zweite Rolle.' : 'Hallo, ich spreche die erste Rolle.', null, null, voiceByIndex(i));
+              if (speechError) renderHome();
+            } }, '▶ Test'))))
+          : h('p', { class: 'muted small' }, 'No German voice found on this device – partner lines are shown but not read aloud.'),
+        speechError ? h('p', { class: 'sync-error' }, speechError) : null));
   }
 
   /* ---------- sessions ---------- */
@@ -441,12 +462,14 @@ export function initDialogues(ctx) {
       h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: leave }, 'Exit'))));
     keyHandler = m === 'reveal' ? null : () => check();
     if (m === 'type') inp.focus();
-    // Play the cue (the partner's previous line, or the full line on the first step), then listen if hands-free.
+    // Play the partner's cue, then (on the first step) your own line as a model; then listen if hands-free.
     const token = s;
-    const toSay = item.step === 0 ? l : cue && cue.role !== item.role ? cue : null;
-    (toSay ? say(toSay.text, item.d, toSay.role) : Promise.resolve()).then(() => {
-      if (s === token && s.item === item && !checked && m === 'speak' && prefs.auto) listen();
-    });
+    const current = () => s === token && s.item === item && !checked;
+    const seq = [cue && cue.role !== item.role ? cue : null, item.step === 0 ? l : null].filter(Boolean);
+    (async () => {
+      for (const x of seq) { if (!current()) return; await say(x.text, item.d, x.role); }
+      if (current() && m === 'speak' && prefs.auto) listen();
+    })();
   }
 
   // Record yourself saying the line, then hear your recording followed by the app's voice.
