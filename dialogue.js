@@ -12,6 +12,7 @@ export function initDialogues(ctx) {
   let prefs = loadPrefs();
   let s = null;          // current session
   let keyHandler = null; // Enter → current primary action
+  let selfKeys = null;   // 1/2/3 → buttons while you judge a misheard spoken line
 
   /* ---------- preferences ---------- */
   function loadPrefs() {
@@ -126,7 +127,7 @@ export function initDialogues(ctx) {
 
   /* ---------- home ---------- */
   function renderHome() {
-    s = null; keyHandler = null; stopSpeech();
+    s = null; keyHandler = null; selfKeys = null; stopSpeech();
     ctx.setView('dialogues');
     meta.textContent = '';
     const ds = ctx.dialogues();
@@ -445,9 +446,39 @@ export function initDialogues(ctx) {
       rec?.abort();
       const input = inp.value.trim();
       if (selfOk === undefined && m !== 'reveal' && !input) return;
-      checked = true;
       // With speech, any of the recogniser's alternatives may match (it often hears a homophone first).
-      const ok = selfOk !== undefined ? selfOk : matches(input, answers) || alternatives.some((a) => matches(a, answers));
+      const heardOk = matches(input, answers) || alternatives.some((a) => matches(a, answers));
+      // Speech recognition mishears often, so it never marks a line wrong by itself: you decide.
+      if (selfOk === undefined && m === 'speak' && !heardOk) return askSelf(input);
+      finalize(selfOk !== undefined ? selfOk : heardOk, input);
+    }
+
+    // The recogniser heard something else: show what it heard next to the line, and let the learner judge.
+    function askSelf(input) {
+      checked = true;
+      inp.disabled = true; if (mic) mic.disabled = true;
+      checkRow.hidden = true;
+      const d = input.split(/\s+/).length > 1 ? wordDiff(input, answers) : null;
+      const right = h('button', { class: 'btn ok-btn', onclick: () => { checked = false; finalize(true, input); } }, '✓ I said it right');
+      const wrong = h('button', { class: 'btn bad-btn', onclick: () => { checked = false; finalize(false, input); } }, '✗ I got it wrong');
+      const again = h('button', { class: 'btn ghost', onclick: () => {
+        checked = false; inp.disabled = false; inp.value = ''; alternatives = []; if (mic) mic.disabled = false;
+        checkRow.hidden = false; put(feedback); keyHandler = () => check(); listen();
+      } }, '🎤 Try again');
+      put(feedback, h('div', { class: 'feedback' },
+        h('div', { class: 'verdict near' }, 'The microphone heard something different. Did you say it right?'),
+        h('div', { class: 'diff', lang: 'de' },
+          h('div', {}, h('span', { class: 'muted' }, 'Heard: '), d ? d.ops.filter((o) => o.op !== 'add').flatMap((o, k) => [k ? ' ' : '', o.op === 'del' ? h('del', {}, o.w) : o.w]) : input),
+          h('div', {}, h('span', { class: 'muted' }, 'Line: '), h('mark', {}, l.text), ' ', sayBtn(l.text, item.d, l.role))),
+        h('div', { class: 'row' }, right, wrong, again),
+        h('p', { class: 'muted small' }, 'Keys: 1 = right, 2 = wrong, 3 = try again.')));
+      keyHandler = null;
+      selfKeys = { 1: right, 2: wrong, 3: again };
+    }
+
+    function finalize(ok, input) {
+      if (checked) return;
+      checked = true; selfKeys = null;
       inp.disabled = true; if (mic) mic.disabled = true;
       checkRow.remove();
       inp.classList.add(ok ? 'ok' : 'bad');
@@ -525,6 +556,9 @@ export function initDialogues(ctx) {
   }
 
   document.addEventListener('keydown', (e) => {
+    if (selfKeys && selfKeys[e.key]?.isConnected && ctx.view() === 'dialogue-session' && !(e.target instanceof HTMLInputElement && !e.target.disabled)) {
+      e.preventDefault(); const b = selfKeys[e.key]; selfKeys = null; b.click(); return;
+    }
     if (!keyHandler || e.key !== 'Enter' || e.defaultPrevented || ctx.view() !== 'dialogue-session') return;
     if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement) return;
     if (e.target instanceof HTMLInputElement && e.target.classList.contains('blank')) return; // handled by the input itself

@@ -60,7 +60,7 @@ The **Dialoge** section is for learning a role in a dialogue, the way actors lea
 - **Learning a role:** each of your lines climbs four steps: full line → first letters → half the words → cue only. A wrong answer moves the line one step down.
 - **After learning:** a line that passes "cue only" gets its own FSRS card. A full run of the scene in one role gets one more card.
 - **Variation runs:** the same scene with some details changed (who, gender, *du/Sie*, real or unreal). You adapt your lines from memory. Due scene reviews alternate between the original and its variants.
-- **Answering:** by speaking, by typing, or by saying it and then revealing. Speaking uses the browser's speech recognition, so it needs Chrome, Edge or Safari, not Firefox. Hands-free mode listens after each cue and moves on automatically.
+- **Answering:** by speaking, by typing, or by saying it and then revealing. Speaking uses the browser's speech recognition, so it needs Chrome, Edge or Safari, not Firefox. Hands-free mode listens after each cue and moves on automatically. Speech recognition never marks a line wrong by itself: when it hears something different, the app shows what it heard next to the line and you decide (1 = right, 2 = wrong, 3 = try again). Your decision is what goes into the schedule.
 - **Settings per device:** the answer mode, voices and speed are saved on each device and not synced.
 
 **Adding a dialogue:**
