@@ -28,23 +28,45 @@ export function initDialogues(ctx) {
   /* ---------- speech ---------- */
   const germanVoices = () => ('speechSynthesis' in window ? speechSynthesis.getVoices().filter((v) => /^de\b/i.test(v.lang)) : []);
   if ('speechSynthesis' in window) speechSynthesis.addEventListener?.('voiceschanged', () => { if (ctx.view() === 'dialogues') renderHome(); });
+  // Browsers don't say whether a voice is female or male, so guess from the names German voices ship with
+  // (Windows, macOS, Chrome, Edge online voices). Unknown names return null.
+  const FEMALE = /\b(anna|petra|helena|katja|hedda|amala|louisa|seraphina|elke|gisela|klarissa|maja|tanja|ingrid|leni|vicki|marlene|sandy|shelley|flo|grandma|google deutsch|female|frau|weiblich)\b|\+f\d/i;
+  const MALE = /\b(markus|yannick|viktor|martin|conrad|stefan|killian|florian|kasper|bernd|christoph|ralf|klaus|jonas|jan|hans|eddy|reed|rocko|grandpa|male|mann|männlich)\b|\+m\d/i;
+  const genderOf = (v) => (!v ? null : FEMALE.test(v.name) ? 'f' : MALE.test(v.name) ? 'm' : null);
+  // First role: the chosen voice, else the first German voice. Second role: the chosen voice, else a voice of the
+  // other gender, else any other voice, so the two sides of a dialogue sound different.
   const voiceByIndex = (idx) => {
     const vs = germanVoices();
     if (!vs.length) return null;
-    return vs.find((v) => v.name === prefs.voices[idx]) || vs[Math.min(idx, vs.length - 1)] || vs[0];
+    const chosen = vs.find((v) => v.name === prefs.voices[idx]);
+    if (chosen) return chosen;
+    if (idx === 0) return vs[0];
+    const first = voiceByIndex(0), g = genderOf(first);
+    const others = vs.filter((v) => v.name !== first.name);
+    const local = (l) => l.filter((v) => v.localService !== false);
+    const opposite = others.filter((v) => g ? genderOf(v) && genderOf(v) !== g : genderOf(v));
+    return local(opposite)[0] || opposite[0] || local(others)[0] || others[0] || first;
   };
-  const voiceFor = (d, role) => voiceByIndex(Math.max(0, Object.keys(d.roles).indexOf(role)));
+  // With only one voice for both roles, the second role speaks lower (or higher, for a male voice) so it still sounds like another person.
+  const pitchByIndex = (idx) => {
+    if (idx !== 1) return 1;
+    const a = voiceByIndex(0), b = voiceByIndex(1);
+    if (a && b && a.name !== b.name) return 1;
+    return genderOf(b) === 'm' ? 1.4 : 0.65;
+  };
+  const roleIndex = (d, role) => Math.max(0, Object.keys(d.roles).indexOf(role));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const live = new Set(); // utterances stay referenced until they end (Chrome stops reporting events for collected ones)
   let lastCancel = 0;
   let speechError = null;  // last voice that failed, shown in the settings
   // One attempt; resolves with null when spoken, or with the error name.
-  function speakOnce(text, voice) {
+  function speakOnce(text, voice, pitch = 1) {
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = voice?.lang || 'de-DE';
       u.rate = Number(prefs.rate) || 1;
       if (voice) u.voice = voice;
+      u.pitch = pitch;
       live.add(u);
       let done = false;
       const finish = (err) => { if (!done) { done = true; clearTimeout(t); live.delete(u); resolve(err); } };
@@ -56,15 +78,16 @@ export function initDialogues(ctx) {
   }
   // Resolves when the line has been spoken (or straight away without speech synthesis). If the role's voice fails,
   // the line is spoken again with the browser's default German voice, so no side of the dialogue goes silent.
-  async function say(text, d, role, voice = d ? voiceFor(d, role) : null) {
+  async function say(text, d, role, idx = d ? roleIndex(d, role) : null) {
+    const voice = idx === null ? null : voiceByIndex(idx), pitch = idx === null ? 1 : pitchByIndex(idx);
     if (!('speechSynthesis' in window)) return;
     if (speechSynthesis.speaking || speechSynthesis.pending) stopSpeech();
     const since = Date.now() - lastCancel;
     if (since < 200) await sleep(200 - since); // Chrome drops an utterance queued right after cancel()
-    const err = await speakOnce(text, voice);
+    const err = await speakOnce(text, voice, pitch);
     if (err && err !== 'interrupted' && err !== 'canceled') {
       if (voice) speechError = `The voice "${voice.name}" failed (${err}); the default German voice was used instead. Pick another voice below.`;
-      if (voice) await speakOnce(text, null);
+      if (voice) await speakOnce(text, null, pitch);
     }
   }
   function stopSpeech() { if ('speechSynthesis' in window) { speechSynthesis.cancel(); lastCancel = Date.now(); } }
@@ -160,13 +183,17 @@ export function initDialogues(ctx) {
             [0.7, 0.85, 1].map((v) => h('option', { value: v, selected: Number(prefs.rate) === v }, `${v}×`)))),
         vs.length ? [0, 1].map((i) => h('label', {}, i ? 'Voice for the second role' : 'Voice for the first role',
           h('span', { class: 'row' },
-            h('select', { onchange: (e) => { setPrefs({ voices: { ...prefs.voices, [i]: e.target.value } }); speechError = null; } },
-              vs.map((v) => h('option', { value: v.name, selected: voiceByIndex(i)?.name === v.name }, `${v.name} (${v.lang})${v.localService === false ? ' · online' : ''}`))),
+            h('select', { onchange: (e) => { setPrefs({ voices: { ...prefs.voices, [i]: e.target.value } }); speechError = null; renderHome(); } },
+              vs.map((v) => h('option', { value: v.name, selected: voiceByIndex(i)?.name === v.name }, `${v.name} (${v.lang})${{ f: ' · female', m: ' · male' }[genderOf(v)] || ''}${v.localService === false ? ' · online' : ''}`))),
             h('button', { class: 'btn tiny', type: 'button', onclick: async () => {
-              await say(i ? 'Und ich spreche die zweite Rolle.' : 'Hallo, ich spreche die erste Rolle.', null, null, voiceByIndex(i));
+              await say(i ? 'Und ich spreche die zweite Rolle.' : 'Hallo, ich spreche die erste Rolle.', null, null, i);
               if (speechError) renderHome();
             } }, '▶ Test'))))
-          : h('p', { class: 'muted small' }, 'No German voice found on this device – partner lines are shown but not read aloud.'),
+          : null,
+        vs.length && voiceByIndex(0)?.name === voiceByIndex(1)?.name ? h('p', { class: 'muted small' },
+          vs.length === 1 ? 'This computer has only one German voice, so the second role uses it at a different pitch. For a real second voice, add one: Windows → Settings → Time & language → Speech → Add voices; macOS → System Settings → Accessibility → Spoken Content → System voice → Manage Voices.'
+            : 'Both roles use the same voice, so the second role is spoken at a different pitch. Pick different voices to hear two people.') : null,
+        !vs.length ? h('p', { class: 'muted small' }, 'No German voice found on this device – partner lines are shown but not read aloud.') : null,
         speechError ? h('p', { class: 'sync-error' }, speechError) : null));
   }
 
@@ -235,7 +262,6 @@ export function initDialogues(ctx) {
       h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: leave }, 'Back'))));
     keyHandler = null;
   }
-  const roleIndex = (d, role) => Object.keys(d.roles).indexOf(role);
 
   // Learning a role: passes over the role's lines; each correct answer moves a line one step up, a wrong one a step down.
   // A line that passes "cue only" is learned and gets its FSRS card.
