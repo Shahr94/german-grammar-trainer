@@ -18,7 +18,7 @@ export function initDialogues(ctx) {
   function loadPrefs() {
     let p = {};
     try { p = JSON.parse(localStorage.getItem(DEVICE_KEY)) || {}; } catch { /* ignore */ }
-    return { mode: SR ? 'speak' : 'type', auto: false, rate: 1, voices: {}, ...p };
+    return { mode: SR ? 'speak' : 'type', auto: false, rate: 1, voices: {}, perSession: 4, ...p };
   }
   function setPrefs(patch) {
     prefs = { ...prefs, ...patch };
@@ -102,6 +102,14 @@ export function initDialogues(ctx) {
   const isDue = (key, now = Date.now()) => card(key) && new Date(card(key).due).getTime() <= now;
   const roleLines = (d, role) => dialogueLines(d).filter((l) => l.role === role);
   const learned = (d, role) => roleLines(d, role).every((l) => card(lineKey(d, l)));
+  // How far a line still being learned has come (0 full line … 3 cue only); kept in the synced progress.
+  const savedStep = (key) => store().lineSteps?.[key]?.s || 0;
+  function saveStep(key, step) {
+    const st = store();
+    st.lineSteps = st.lineSteps || {};
+    if (step === null) delete st.lineSteps[key]; else st.lineSteps[key] = { s: step, t: Date.now() };
+    ctx.save();
+  }
   function rateCard(key, rating, logQ, correct) {
     const st = store();
     const now = new Date();
@@ -157,12 +165,13 @@ export function initDialogues(ctx) {
         const known = ls.filter((l) => card(lineKey(d, l))).length;
         const done = known === ls.length;
         const rc = card(runKey(d, r));
-        const status = !known ? 'not started' : !done ? `${known}/${ls.length} lines learned`
+        const started = ls.some((l) => !card(lineKey(d, l)) && store().lineSteps?.[lineKey(d, l)]);
+        const status = !known && !started ? 'not started' : !done ? `${known}/${ls.length} lines learned`
           : rc ? (isDue(runKey(d, r)) ? 'review due' : `next run in ${formatInterval(new Date(rc.due) - Date.now())}`) : 'lines learned – do a full run';
         return h('tr', {},
           h('td', {}, h('b', {}, d.roles[r]), h('div', { class: 'muted small' }, status)),
           h('td', { class: 'num' }, h('div', { class: 'dlg-actions' },
-            !done ? h('button', { class: 'btn tiny primary', onclick: () => startLearn(d, r) }, known ? 'Continue learning' : 'Learn role') : null,
+            !done ? h('button', { class: 'btn tiny primary', onclick: () => startLearn(d, r) }, known || started ? 'Continue learning' : 'Learn role') : null,
             done ? h('button', { class: 'btn tiny', onclick: () => startRun(d, r, null) }, 'Full run') : null,
             done && d.variants?.length ? h('button', { class: 'btn tiny', onclick: () => startRun(d, r, pickVariant(d, r, true)) }, 'Variation') : null)));
       }))));
@@ -179,6 +188,9 @@ export function initDialogues(ctx) {
         !SR ? h('p', { class: 'muted small' }, 'This browser has no speech recognition (Firefox doesn’t). Use Chrome, Edge or Safari to answer by speaking.') : null,
         mode() === 'speak' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: prefs.auto, onchange: (e) => setPrefs({ auto: e.target.checked }) }),
           ' Hands-free: listen automatically after each cue, check, and move on when right') : null,
+        h('label', {}, 'New lines per learning session',
+          h('select', { onchange: (e) => setPrefs({ perSession: Number(e.target.value) }) },
+            [2, 3, 4, 6, 0].map((v) => h('option', { value: v, selected: Number(prefs.perSession) === v }, v ? String(v) : 'All')))),
         h('label', {}, 'Speed',
           h('select', { onchange: (e) => setPrefs({ rate: Number(e.target.value) }) },
             [0.7, 0.85, 1].map((v) => h('option', { value: v, selected: Number(prefs.rate) === v }, `${v}×`)))),
@@ -265,23 +277,38 @@ export function initDialogues(ctx) {
   }
 
   // Learning a role: passes over the role's lines; each correct answer moves a line one step up, a wrong one a step down.
-  // A line that passes "cue only" is learned and gets its FSRS card.
-  function startLearn(d, role) {
+  // A line that passes "cue only" is learned and gets its FSRS card. Each line's step is saved as you go, so you can
+  // stop at any point; a session takes the next few unlearned lines of the role (Dialogue settings → per session).
+  function startLearn(d, role, replace = false) {
     const lines = dialogueLines(d);
-    const todo = lines.filter((l) => l.role === role && !card(lineKey(d, l)));
-    const step = Object.fromEntries(todo.map((l) => [l.id, 0]));
+    const left = lines.filter((l) => l.role === role && !card(lineKey(d, l)));
+    const n = Number(prefs.perSession) || left.length;
+    const todo = left.slice(0, n);
+    const step = Object.fromEntries(todo.map((l) => [l.id, savedStep(lineKey(d, l))]));
     const pass = () => todo.filter((l) => !card(lineKey(d, l))).map((l) => ({ kind: 'say', d, role, lines, line: l, step: step[l.id], learn: true }));
     begin({
       kind: 'learn', label: `Learning: ${d.roles[role]}`, d, role, step, queue: pass(),
       onAnswer(item, ok) {
-        if (ok && item.step === 3) rateCard(lineKey(d, item.line), Rating.Good, `${d.id}/${item.line.id}`, true);
         step[item.line.id] = ok ? Math.min(3, item.step + 1) : Math.max(0, item.step - 1);
+        if (ok && item.step === 3) { saveStep(lineKey(d, item.line), null); rateCard(lineKey(d, item.line), Rating.Good, `${d.id}/${item.line.id}`, true); }
+        else saveStep(lineKey(d, item.line), step[item.line.id]);
       },
       finish() {
         const more = pass();
         if (more.length) { s.queue = more; return next(); }
         keyHandler = null;
         meta.textContent = '';
+        const rest = lines.filter((l) => l.role === role && !card(lineKey(d, l))).length;
+        if (rest) {
+          put(app, h('section', { class: 'card' },
+            h('h1', {}, `${todo.length} new ${todo.length === 1 ? 'line' : 'lines'} learned`),
+            h('p', {}, `${rest} ${rest === 1 ? 'line' : 'lines'} of ${d.roles[role]} still to learn. The ones you learned come back for review when they're due.`),
+            h('div', { class: 'row' },
+              h('button', { class: 'btn primary', onclick: () => startLearn(d, role, true) }, 'Next lines'),
+              h('button', { class: 'btn ghost', onclick: leave }, 'Stop for today'))));
+          keyHandler = leave;
+          return;
+        }
         put(app, h('section', { class: 'card' },
           h('h1', {}, 'Role learned 🎭'),
           h('p', {}, `You know all lines of ${d.roles[role]}. Now play the whole scene without help.`),
@@ -289,7 +316,7 @@ export function initDialogues(ctx) {
             h('button', { class: 'btn primary', onclick: () => startRun(d, role, null, false, true) }, 'Full run now'),
             h('button', { class: 'btn ghost', onclick: leave }, 'Later'))));
       },
-    });
+    }, replace);
   }
 
   // Full run: partner lines are read aloud, every own line from memory (cue only). Its result rates the run card.

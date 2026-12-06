@@ -150,3 +150,11 @@ test('cue masks: first letters and half the words', () => {
   assert.equal(half.filter((t) => t.includes('__')).length, 4);
   assert.ok(half[half.length - 1].endsWith('.'), 'punctuation stays');
 });
+
+test('mergeStores keeps the newer learning step of a dialogue line and drops steps of learned lines', () => {
+  const a = { ...defaultStore(), lineSteps: { 'd:x/1': { s: 1, t: 100 }, 'd:x/2': { s: 2, t: 100 } } };
+  const b = { ...defaultStore(), lineSteps: { 'd:x/1': { s: 3, t: 200 } }, cards: { 'd:x/2': { due: new Date().toISOString() } } };
+  const m = mergeStores(a, b);
+  assert.deepEqual(m.lineSteps, { 'd:x/1': { s: 3, t: 200 } });
+  assert.deepEqual(mergeStores(defaultStore(), { cards: {} }).lineSteps, {}, 'old stores without lineSteps merge fine');
+});

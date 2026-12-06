@@ -185,6 +185,7 @@ export function checkWord(input, word) {
 export function defaultStore() {
   return {
     version: 2, cards: {}, logs: [], newByDay: {}, lastShown: {},
+    lineSteps: {}, // dialogue lines still being learned: 'd:<dialogue>/<lineId>' → { s: step 0–3, t: ms }
     settings: { newPerDay: 10, newWordsPerDay: 15, retention: 0.9, disabledLessons: [] }, settingsUpdatedAt: 0,
   };
 }
@@ -214,10 +215,12 @@ export function mergeStores(a, b) {
   for (const src of [a, b]) {
     for (const [d, n] of Object.entries(src.newByDay)) out.newByDay[d] = Math.max(out.newByDay[d] || 0, n);
     for (const [k, t] of Object.entries(src.lastShown)) out.lastShown[k] = Math.max(out.lastShown[k] || 0, t);
+    for (const [k, v] of Object.entries(src.lineSteps || {})) if (!out.lineSteps[k] || v.t > out.lineSteps[k].t) out.lineSteps[k] = v;
   }
   const newer = (b.settingsUpdatedAt || 0) > (a.settingsUpdatedAt || 0) ? b : a;
   out.settings = { ...newer.settings };
   out.settingsUpdatedAt = Math.max(a.settingsUpdatedAt || 0, b.settingsUpdatedAt || 0);
+  for (const k of Object.keys(out.lineSteps)) if (out.cards[k]) delete out.lineSteps[k]; // learned on either device
   return out;
 }
 
