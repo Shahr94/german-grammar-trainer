@@ -18,7 +18,7 @@ export function initDialogues(ctx) {
   function loadPrefs() {
     let p = {};
     try { p = JSON.parse(localStorage.getItem(DEVICE_KEY)) || {}; } catch { /* ignore */ }
-    return { mode: SR ? 'speak' : 'type', auto: false, rate: 1, voices: {}, perSession: 4, ...p };
+    return { mode: SR ? 'speak' : 'type', auto: false, rate: 1, voices: {}, perSession: 4, category: null, ...p };
   }
   function setPrefs(patch) {
     prefs = { ...prefs, ...patch };
@@ -140,6 +140,10 @@ export function initDialogues(ctx) {
     meta.textContent = '';
     const ds = ctx.dialogues();
     const st = stats();
+    // Categories in the order they first appear; the last one chosen is remembered on this device.
+    const cats = [...new Set(ds.map((d) => d.category || 'General'))];
+    const cat = cats.includes(prefs.category) ? prefs.category : cats[0];
+    const dueIn = (c) => dueItems().filter((x) => x.d.category === c).length;
     put(app,
       h('p', { class: 'crumb' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); ctx.go(''); } }, '← Start')),
       h('section', { class: 'card' },
@@ -148,7 +152,11 @@ export function initDialogues(ctx) {
         h('div', { class: 'row' },
           h('button', { class: 'btn primary big', disabled: !st.due, onclick: startReview }, st.due ? `Start review (${st.due})` : 'Nothing due'),
           !st.due && st.upcoming ? h('span', { class: 'muted' }, `Next review in ${formatInterval(st.upcoming - Date.now())}`) : null)),
-      ds.length ? ds.map(dialogueCard) : h('section', { class: 'card' }, h('h2', {}, 'No dialogues yet'),
+      cats.length > 1 ? h('div', { class: 'row dlg-cats', role: 'tablist' }, cats.map((c) => h('button', {
+        class: `btn${c === cat ? ' primary' : ''}`, role: 'tab', 'aria-selected': String(c === cat),
+        onclick: () => { setPrefs({ category: c }); renderHome(); },
+      }, c, h('span', { class: 'cat-count' }, ` ${ds.filter((d) => d.category === c).length}`), dueIn(c) ? h('span', { class: 'cat-due' }, ` · ${dueIn(c)} due`) : null))) : null,
+      ds.length ? ds.filter((d) => d.category === cat).map(dialogueCard) : h('section', { class: 'card' }, h('h2', {}, 'No dialogues yet'),
         h('p', { class: 'muted' }, 'Add a dialogue to data/dialogues.json or to your private repository.')),
       renderPrefs(),
       ctx.warnings().length ? h('section', { class: 'card' }, h('details', {}, h('summary', {}, `Content check: ${ctx.warnings().length} issue(s)`),
@@ -158,7 +166,10 @@ export function initDialogues(ctx) {
     const roles = Object.keys(d.roles);
     return h('section', { class: 'card dlg-card' },
       h('div', { class: 'ex-head' }, h('h2', {}, d.title, d.private ? ' 🔒' : ''), h('span', { class: 'muted small' }, `${d.lines.length} lines`)),
+      d.task ? h('p', { class: 'dlg-task' }, d.task) : null,
       d.situation ? h('p', { class: 'muted', lang: 'de' }, d.situation) : null,
+      d.points?.length ? h('details', { class: 'dlg-points' }, h('summary', {}, 'Aufgabe'),
+        h('ul', { lang: 'de' }, d.points.map((p) => h('li', {}, p)))) : null,
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => startRead(d) }, 'Read-through')),
       h('table', { class: 'rules dlg-roles' }, h('tbody', {}, roles.map((r) => {
         const ls = roleLines(d, r);

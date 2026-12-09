@@ -72,7 +72,9 @@ The **Dialoge** section is for learning a role in a dialogue, the way actors lea
        "lines": { "2": "changed text", "8": { "text": "…", "accepted": ["…"], "hint": "…" } } } ] }
    ```
    Only `roles` and `lines` (with `id`, `role`, `text`) are required. A variant lists only the lines it changes.
-2. Add it to `data/dialogues.json`: `{ "id": "<id>", "title": "…", "file": "dialogues/<id>.json" }`.
+   Optional for exam-style dialogues: `"task"` (one line, e.g. "ÖSD B2 · Aufgabe 3: Meinungsaustausch · ca. 5 Minuten") and `"points"` (the task's bullet points, shown under **Aufgabe**).
+2. Add it to `data/dialogues.json`: `{ "id": "<id>", "title": "…", "file": "dialogues/<id>.json", "category": "General" }`.
+   `category` groups dialogues into tabs on the Dialoge page (default: General). The ÖSD B2 category follows the ÖSD Zertifikat B2 speaking test: Aufgabe 1 (Jemanden kennenlernen und beraten) and Aufgabe 3 (Meinungsaustausch). Aufgabe 2 is a picture description by one speaker, so it isn't a dialogue.
 
 Dialogues from books go in the private repository, with the same layout. Never change a line id once you've practised the dialogue, because progress is stored per line id.
 

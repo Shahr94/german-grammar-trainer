@@ -223,3 +223,11 @@ a { color: var(--accent); }
 .dlg-roles td { vertical-align: middle; }
 .dlg-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 label.check { display: flex; gap: 8px; align-items: center; }
+
+/* dialogue categories and exam tasks */
+.dlg-cats { margin: 4px 0 12px; }
+.dlg-cats .cat-count { opacity: .7; font-size: 14px; }
+.dlg-cats .cat-due { font-size: 14px; }
+.dlg-task { font-weight: 600; margin: 4px 0; }
+.dlg-points summary { cursor: pointer; color: var(--muted); }
+.dlg-points ul { margin: 6px 0 0; padding-left: 22px; }

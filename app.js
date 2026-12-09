@@ -1066,7 +1066,7 @@ async function loadSource(read, isPrivate) {
       const d = await read(m.file);
       const w = validateDialogue(d, m.id);
       dialogueWarnings.push(...w);
-      if (!w.length) dialogues.push({ ...d, id: m.id, title: m.title || d.title || m.id, private: isPrivate });
+      if (!w.length) dialogues.push({ ...d, id: m.id, title: m.title || d.title || m.id, category: m.category || 'General', private: isPrivate });
       else dialogueWarnings.push(`Dialogue "${m.id}"${tag} was skipped until these issues are fixed.`);
     } catch (err) { dialogueWarnings.push(`Dialogue "${m.id}"${tag} could not be loaded: ${err.message}`); }
   }

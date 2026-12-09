@@ -1,0 +1,137 @@
+{
+  "task": "ÖSD B2 · Aufgabe 3: Meinungsaustausch · ca. 5 Minuten",
+  "situation": "Sie haben zwei Meinungen zum Thema „Leben in der Stadt oder auf dem Land“ gelesen und diskutieren darüber. Nina: „In der Stadt habe ich alles in der Nähe und brauche kein Auto.“ Jonas: „Auf dem Land ist das Leben günstiger, ruhiger und weniger anonym.“",
+  "points": [
+    "Vertreten Sie den Standpunkt Ihrer Person und begründen Sie ihn.",
+    "Gehen Sie auf die Argumente Ihres Gesprächspartners ein.",
+    "Bringen Sie weitere Aspekte ins Gespräch ein (Mieten, Verkehr, Freizeit, Kinder).",
+    "Kommen Sie am Ende zu einem gemeinsamen Ergebnis."
+  ],
+  "roles": {
+    "N": "Nina",
+    "J": "Jonas"
+  },
+  "lines": [
+    {
+      "id": "1",
+      "role": "N",
+      "text": "Ich kann gut verstehen, warum so viele Menschen in die Stadt ziehen. Für mich wäre ein Leben auf dem Land nichts.",
+      "en": "I can well understand why so many people move to the city. Life in the country wouldn't be for me.",
+      "note": "*Das wäre nichts für mich* = that wouldn't suit me (Konjunktiv II)."
+    },
+    {
+      "id": "2",
+      "role": "J",
+      "text": "Das überrascht mich. Ich bin auf dem Land aufgewachsen und könnte mir nichts Schöneres vorstellen.",
+      "en": "That surprises me. I grew up in the country and couldn't imagine anything nicer."
+    },
+    {
+      "id": "3",
+      "role": "N",
+      "text": "In der Stadt habe ich alles in der Nähe: meine Arbeit, Kinos, Restaurants und Ärzte. Ich brauche nicht einmal ein Auto.",
+      "en": "In the city I have everything nearby: my work, cinemas, restaurants and doctors. I don't even need a car.",
+      "accepted": [
+        "In der Stadt habe ich alles in der Nähe: meine Arbeit, Kinos, Restaurants und Ärzte. Ich brauche nicht mal ein Auto."
+      ]
+    },
+    {
+      "id": "4",
+      "role": "J",
+      "text": "Das ist natürlich ein Vorteil. Aber dafür sind die Mieten in der Stadt kaum noch bezahlbar.",
+      "en": "That's an advantage, of course. But on the other hand rents in the city are hardly affordable any more.",
+      "note": "Weighing pros and cons: *Das ist ein Vorteil. Aber dafür …*"
+    },
+    {
+      "id": "5",
+      "role": "N",
+      "text": "Da muss ich Ihnen recht geben. Ich zahle fast die Hälfte meines Gehalts für die Miete.",
+      "en": "I have to agree with you there. I pay almost half my salary in rent.",
+      "note": "*jemandem recht geben* = to agree that someone is right. *die Hälfte meines Gehalts*: genitive."
+    },
+    {
+      "id": "6",
+      "role": "J",
+      "text": "Sehen Sie! Auf dem Land bekommt man für dasselbe Geld ein Haus mit Garten.",
+      "en": "You see! In the country you get a house with a garden for the same money."
+    },
+    {
+      "id": "7",
+      "role": "N",
+      "text": "Schon, aber dann muss man jeden Tag lange zur Arbeit pendeln. Das kostet Zeit und ist schlecht für die Umwelt.",
+      "en": "True, but then you have to commute a long way to work every day. That costs time and is bad for the environment.",
+      "note": "*Schon, aber …* = yes, but … (conceding a point in spoken German)."
+    },
+    {
+      "id": "8",
+      "role": "J",
+      "text": "Nicht unbedingt. Immer mehr Leute arbeiten von zu Hause aus, und in vielen Dörfern gibt es inzwischen schnelles Internet.",
+      "en": "Not necessarily. More and more people work from home, and many villages now have fast internet."
+    },
+    {
+      "id": "9",
+      "role": "N",
+      "text": "Mag sein. Trotzdem hätte ich Angst, mich auf dem Land zu langweilen. Abends ist dort doch nichts los.",
+      "en": "Maybe. Still, I'd be afraid of getting bored in the country. There's nothing going on there in the evenings.",
+      "accepted": [
+        "Mag sein. Trotzdem hätte ich Angst, dass ich mich auf dem Land langweile. Abends ist dort doch nichts los."
+      ]
+    },
+    {
+      "id": "10",
+      "role": "J",
+      "text": "Das sehe ich anders. Auf dem Land kennt man seine Nachbarn, und es gibt viele Vereine. Man ist viel weniger anonym als in der Stadt.",
+      "en": "I see that differently. In the country you know your neighbours, and there are lots of clubs. You're much less anonymous than in the city."
+    },
+    {
+      "id": "11",
+      "role": "N",
+      "text": "Daran habe ich noch gar nicht gedacht. In meinem Haus kenne ich tatsächlich kaum jemanden.",
+      "en": "I hadn't thought of that. In my building I actually hardly know anyone.",
+      "note": "Reacting to a new argument: *Daran habe ich noch gar nicht gedacht.* (*denken an* + accusative)."
+    },
+    {
+      "id": "12",
+      "role": "J",
+      "text": "Und gerade für Kinder ist das Land ideal: viel Natur, wenig Verkehr und mehr Platz zum Spielen.",
+      "en": "And the country is ideal especially for children: lots of nature, little traffic and more room to play."
+    },
+    {
+      "id": "13",
+      "role": "N",
+      "text": "Das stimmt. Vielleicht kommt es einfach darauf an, in welcher Lebensphase man ist.",
+      "en": "That's true. Maybe it simply depends on what stage of life you're at.",
+      "note": "Finding common ground: *Es kommt darauf an, …* = it depends on …"
+    },
+    {
+      "id": "14",
+      "role": "J",
+      "text": "Da haben Sie recht. Als Student wollte ich auch unbedingt in die Stadt, aber heute bin ich froh, dass ich wieder auf dem Land wohne.",
+      "en": "You're right there. As a student I really wanted to live in the city too, but today I'm glad I live in the country again."
+    }
+  ],
+  "variants": [
+    {
+      "id": "du",
+      "direction": "Diesmal sind Sie Freunde und duzen sich.",
+      "lines": {
+        "5": "Da muss ich dir recht geben. Ich zahle fast die Hälfte meines Gehalts für die Miete.",
+        "6": "Siehst du! Auf dem Land bekommt man für dasselbe Geld ein Haus mit Garten.",
+        "14": "Da hast du recht. Als Student wollte ich auch unbedingt in die Stadt, aber heute bin ich froh, dass ich wieder auf dem Land wohne."
+      }
+    },
+    {
+      "id": "schwester",
+      "direction": "Diesmal spricht Jonas von seiner Schwester: Sie ist auf dem Land aufgewachsen und wohnt heute wieder dort.",
+      "lines": {
+        "2": {
+          "text": "Das überrascht mich. Meine Schwester ist auf dem Land aufgewachsen und könnte sich nichts Schöneres vorstellen.",
+          "hint": "Meine Schwester … (sich vorstellen)"
+        },
+        "14": {
+          "text": "Da haben Sie recht. Als Studentin wollte meine Schwester auch unbedingt in die Stadt, aber heute ist sie froh, dass sie wieder auf dem Land wohnt.",
+          "hint": "Als Studentin wollte meine Schwester …"
+        }
+      }
+    }
+  ]
+}

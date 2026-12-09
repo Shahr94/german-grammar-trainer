@@ -1,3 +1,7 @@
 [
-  { "id": "wohnungsbesichtigung", "title": "Wohnungsbesichtigung", "file": "dialogues/wohnungsbesichtigung.json" }
+  { "id": "wohnungsbesichtigung", "title": "Wohnungsbesichtigung", "file": "dialogues/wohnungsbesichtigung.json", "category": "General" },
+  { "id": "osd-b2-sprachen-lernen", "title": "Im Zug: Fremdsprachen lernen", "file": "dialogues/osd-b2-sprachen-lernen.json", "category": "ÖSD B2" },
+  { "id": "osd-b2-medien", "title": "Im Zug: Handy und Internet", "file": "dialogues/osd-b2-medien.json", "category": "ÖSD B2" },
+  { "id": "osd-b2-homeoffice", "title": "Meinungsaustausch: Homeoffice", "file": "dialogues/osd-b2-homeoffice.json", "category": "ÖSD B2" },
+  { "id": "osd-b2-stadt-land", "title": "Meinungsaustausch: Stadt oder Land?", "file": "dialogues/osd-b2-stadt-land.json", "category": "ÖSD B2" }
 ]

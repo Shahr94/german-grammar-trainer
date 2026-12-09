@@ -1,0 +1,64 @@
+{
+  "task": "ÖSD B2 · Aufgabe 1: Jemanden kennenlernen und beraten · ca. 5 Minuten",
+  "situation": "Sie sitzen im Zug und lernen eine Person kennen. Thema: Fremdsprachen lernen.",
+  "points": [
+    "Sagen Sie, wohin Sie fahren und warum.",
+    "Erzählen Sie, welche Sprachen Sie lernen oder lernen möchten und wie Sie lernen.",
+    "Geben Sie sich gegenseitig Tipps, wie man Sprachkenntnisse verbessern kann.",
+    "Beenden Sie das Gespräch freundlich."
+  ],
+  "roles": { "J": "Julia", "K": "Karim" },
+  "lines": [
+    { "id": "1", "role": "J", "text": "Entschuldigung, ist der Platz hier noch frei?", "en": "Excuse me, is this seat free?" },
+    { "id": "2", "role": "K", "text": "Ja, natürlich, setzen Sie sich ruhig. Fahren Sie auch bis nach Wien?", "en": "Yes, of course, please sit down. Are you going to Vienna too?",
+      "note": "*ruhig* in a request makes it friendly: „Setzen Sie sich ruhig.“ = go ahead and sit down." },
+    { "id": "3", "role": "J", "text": "Nein, ich steige schon in Linz aus. Ich habe dort morgen ein Vorstellungsgespräch. Und Sie?", "en": "No, I'm getting off in Linz. I have a job interview there tomorrow. And you?",
+      "note": "Aufgabe 1 starts with the purpose of the journey (Zweck und Ziel der Reise)." },
+    { "id": "4", "role": "K", "text": "Ich fahre zu einem Sprachkurs nach Wien. Ich lerne seit einem Jahr Deutsch und möchte im Sommer die B2-Prüfung machen.", "en": "I'm going to a language course in Vienna. I've been learning German for a year and want to take the B2 exam in summer.",
+      "note": "*seit* + present tense for something that is still going on: „Ich lerne seit einem Jahr Deutsch.“" },
+    { "id": "5", "role": "J", "text": "Ihr Deutsch klingt schon sehr gut! Wie haben Sie denn bisher gelernt?", "en": "Your German already sounds very good! How have you learned so far?" },
+    { "id": "6", "role": "K", "text": "Hauptsächlich mit einer App und mit Serien. Aber beim Sprechen fehlen mir oft noch die richtigen Wörter.", "en": "Mainly with an app and with TV series. But when I speak, I often still lack the right words.",
+      "note": "*fehlen* + dative: „Mir fehlen die Wörter.“ The words are the subject." },
+    { "id": "7", "role": "J", "text": "Das kenne ich. Bei mir war es mit Spanisch genauso. Am meisten hat mir ein Tandempartner geholfen.", "en": "I know that. It was the same for me with Spanish. A tandem partner helped me most.",
+      "accepted": ["Das kenne ich. Bei mir war es mit Spanisch genauso. Ein Tandempartner hat mir am meisten geholfen."],
+      "note": "Sharing your own experience (Erfahrungen austauschen) is part of the task." },
+    { "id": "8", "role": "K", "text": "Ein Tandem? Wie funktioniert das genau?", "en": "A tandem? How exactly does that work?" },
+    { "id": "9", "role": "J", "text": "Man trifft sich regelmäßig mit jemandem, der Ihre Sprache lernt, und spricht abwechselnd Deutsch und Ihre Sprache.", "en": "You meet regularly with someone who is learning your language and take turns speaking German and your language.",
+      "note": "*mit jemandem, der …*: dative after *mit*, then a relative clause in the nominative." },
+    { "id": "10", "role": "K", "text": "Das klingt gut. Haben Sie auch einen Tipp, wie man sich Vokabeln besser merken kann?", "en": "That sounds good. Do you also have a tip on how to remember vocabulary better?",
+      "note": "*sich (Dativ) etwas merken*: „Ich merke mir die Wörter.“" },
+    { "id": "11", "role": "J", "text": "An Ihrer Stelle würde ich neue Wörter immer in ganzen Sätzen lernen und sie gleich am nächsten Tag benutzen.", "en": "If I were you, I'd always learn new words in whole sentences and use them the very next day.",
+      "accepted": ["An Ihrer Stelle würde ich neue Wörter immer in ganzen Sätzen lernen und sie gleich am nächsten Tag verwenden."],
+      "note": "Giving advice (Ratschlag): *An Ihrer Stelle würde ich …* (Konjunktiv II)." },
+    { "id": "12", "role": "K", "text": "Das probiere ich aus. Und Sie? Lernen Sie gerade auch eine Sprache?", "en": "I'll try that. And you? Are you learning a language at the moment too?",
+      "note": "Ask back, so that both of you give tips (gegenseitig beraten)." },
+    { "id": "13", "role": "J", "text": "Ich würde gern Italienisch lernen, aber mir fehlt einfach die Zeit.", "en": "I'd like to learn Italian, but I simply don't have the time.",
+      "accepted": ["Ich würde gerne Italienisch lernen, aber mir fehlt einfach die Zeit."] },
+    { "id": "14", "role": "K", "text": "Vielleicht könnten Sie Podcasts auf dem Weg zur Arbeit hören. Das mache ich auch, und es bringt wirklich viel.", "en": "Maybe you could listen to podcasts on the way to work. I do that too, and it really helps a lot.",
+      "note": "A polite suggestion: *Vielleicht könnten Sie …* (Konjunktiv II). *Es bringt viel* = it helps a lot (colloquial)." },
+    { "id": "15", "role": "J", "text": "Gute Idee, das mache ich! Und Ihnen viel Erfolg bei der Prüfung!", "en": "Good idea, I'll do that! And good luck with your exam!" },
+    { "id": "16", "role": "K", "text": "Danke, und Ihnen viel Glück bei Ihrem Vorstellungsgespräch!", "en": "Thanks, and good luck with your job interview!",
+      "note": "Closing the conversation (Gespräch beenden) also counts in Aufgabe 1." }
+  ],
+  "variants": [
+    { "id": "du", "direction": "Diesmal sind Sie beide Studierende und duzen sich.",
+      "lines": {
+        "2": "Ja, klar, setz dich ruhig. Fährst du auch bis nach Wien?",
+        "3": "Nein, ich steige schon in Linz aus. Ich habe dort morgen ein Vorstellungsgespräch. Und du?",
+        "5": "Dein Deutsch klingt schon sehr gut! Wie hast du denn bisher gelernt?",
+        "9": "Man trifft sich regelmäßig mit jemandem, der deine Sprache lernt, und spricht abwechselnd Deutsch und deine Sprache.",
+        "10": "Das klingt gut. Hast du auch einen Tipp, wie man sich Vokabeln besser merken kann?",
+        "11": { "text": "An deiner Stelle würde ich neue Wörter immer in ganzen Sätzen lernen und sie gleich am nächsten Tag benutzen.",
+          "accepted": ["An deiner Stelle würde ich neue Wörter immer in ganzen Sätzen lernen und sie gleich am nächsten Tag verwenden."] },
+        "12": "Das probiere ich aus. Und du? Lernst du gerade auch eine Sprache?",
+        "14": "Vielleicht könntest du Podcasts auf dem Weg zur Arbeit hören. Das mache ich auch, und es bringt wirklich viel.",
+        "15": "Gute Idee, das mache ich! Und dir viel Erfolg bei der Prüfung!",
+        "16": "Danke, und dir viel Glück bei deinem Vorstellungsgespräch!"
+      } },
+    { "id": "hochzeit", "direction": "Diesmal fährt Julia nicht zu einem Vorstellungsgespräch, sondern zur Hochzeit ihres Bruders.",
+      "lines": {
+        "3": { "text": "Nein, ich steige schon in Linz aus. Mein Bruder heiratet dort morgen. Und Sie?", "hint": "Mein Bruder … (heiraten)" },
+        "16": { "text": "Danke, und Ihnen viel Spaß auf der Hochzeit!", "hint": "Wish her fun at the wedding: viel Spaß auf …" }
+      } }
+  ]
+}

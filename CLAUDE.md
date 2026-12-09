@@ -13,6 +13,7 @@
   - add `accepted` answers for real alternatives
   - write variants of the kinds the owner chose: wir/ihr (person), gender or noun, du/Sie, real ↔ unreal (Konjunktiv II)
   - give a `hint` wherever a changed line can't be worked out from the direction alone
+  - give it a `category` in `dialogues.json` (General, ÖSD B2, …). ÖSD B2 dialogues are written in-house in the exam's format (Aufgabe 1: in the train, purpose of the trip, then a topic with mutual tips; Aufgabe 3: two opposing statements, arguing, reacting, compromise) with `task` and `points`. Never copy ÖSD model-test texts.
 - **Copyright:** this repository and its site are public. Never put content copied from textbooks or other copyrighted sources here. That goes into the owner's private content repository (layout and setup: README → Private lessons). Validate it with `node tools/check-content.mjs <path-to-private-clone>`. Lesson and deck ids must be unique across both repositories.
 - Never rename an existing lesson id, deck id, word_id or question_id, because progress is keyed by them.
 - Static site with no build step. It is deployed to GitHub Pages from `main` (repository root).

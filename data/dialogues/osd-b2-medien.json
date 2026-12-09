@@ -1,0 +1,56 @@
+{
+  "task": "ÖSD B2 · Aufgabe 1: Jemanden kennenlernen und beraten · ca. 5 Minuten",
+  "situation": "Sie sitzen im Zug und lernen eine Person kennen. Thema: Umgang mit Handy und Internet.",
+  "points": [
+    "Sagen Sie, wohin Sie fahren und warum.",
+    "Erzählen Sie, wofür und wie oft Sie Handy und Internet nutzen und welche Probleme Sie dabei haben.",
+    "Geben Sie sich gegenseitig Tipps zum Umgang mit Medien.",
+    "Reagieren Sie auf die Tipps Ihres Gesprächspartners."
+  ],
+  "roles": { "S": "Sabine", "T": "Tobias" },
+  "lines": [
+    { "id": "1", "role": "T", "text": "Entschuldigung, wissen Sie, ob es in diesem Zug WLAN gibt?", "en": "Excuse me, do you know if there's Wi-Fi on this train?",
+      "note": "Indirect question with *ob*: the verb goes to the end." },
+    { "id": "2", "role": "S", "text": "Ja, aber leider funktioniert es nur in der ersten Klasse richtig. Müssen Sie noch arbeiten?", "en": "Yes, but unfortunately it only works properly in first class. Do you still have to work?",
+      "accepted": ["Ja, aber es funktioniert leider nur in der ersten Klasse richtig. Müssen Sie noch arbeiten?"] },
+    { "id": "3", "role": "T", "text": "Ja, ich fahre zu meinen Eltern nach Salzburg und muss bis morgen noch eine Seminararbeit abgeben. Wohin fahren Sie?", "en": "Yes, I'm going to my parents' in Salzburg and have to hand in a term paper by tomorrow. Where are you going?",
+      "note": "*zu* + person, *nach* + city: „zu meinen Eltern nach Salzburg“." },
+    { "id": "4", "role": "S", "text": "Nach Innsbruck, zu einer Freundin. Ehrlich gesagt bin ich ganz froh, wenn ich mal ein paar Stunden offline bin.", "en": "To Innsbruck, to a friend's. To be honest, I'm quite glad to be offline for a few hours." },
+    { "id": "5", "role": "T", "text": "Wirklich? Ich könnte mir kaum vorstellen, einen ganzen Tag ohne Handy zu sein.", "en": "Really? I could hardly imagine being without my phone for a whole day.",
+      "note": "*sich (Dativ) etwas vorstellen* + zu-Infinitiv." },
+    { "id": "6", "role": "S", "text": "Das ging mir früher genauso. Ich habe abends oft stundenlang auf dem Handy gescrollt und dann schlecht geschlafen.", "en": "I used to feel exactly the same. I often scrolled on my phone for hours in the evening and then slept badly." },
+    { "id": "7", "role": "T", "text": "Und wie haben Sie das geändert?", "en": "And how did you change that?" },
+    { "id": "8", "role": "S", "text": "Ich lege das Handy jetzt um neun Uhr in die Küche und lese vor dem Einschlafen ein Buch. Seitdem schlafe ich viel besser.", "en": "Now I put my phone in the kitchen at nine and read a book before falling asleep. Since then I've been sleeping much better.",
+      "note": "*legen* + accusative (where to): „in die Küche“. *vor dem Einschlafen*: a verb used as a noun." },
+    { "id": "9", "role": "T", "text": "Das sollte ich vielleicht auch ausprobieren. Beim Lernen kann ich mich oft schlecht konzentrieren, weil ständig Nachrichten kommen.", "en": "Maybe I should try that too. When I study, I often can't concentrate well because messages keep coming in.",
+      "accepted": ["Das sollte ich vielleicht auch ausprobieren. Ich kann mich beim Lernen oft schlecht konzentrieren, weil ständig Nachrichten kommen."] },
+    { "id": "10", "role": "S", "text": "Haben Sie schon mal versucht, die Benachrichtigungen beim Lernen auszuschalten?", "en": "Have you ever tried switching off notifications while you study?",
+      "accepted": ["Haben Sie schon einmal versucht, die Benachrichtigungen beim Lernen auszuschalten?"],
+      "note": "Advice as a question: *Haben Sie schon mal versucht, … zu …?*" },
+    { "id": "11", "role": "T", "text": "Nein, ich habe Angst, dass ich etwas Wichtiges verpasse.", "en": "No, I'm afraid I'll miss something important.",
+      "note": "*etwas Wichtiges*: adjective as a noun after *etwas*, capitalised, ending -es." },
+    { "id": "12", "role": "S", "text": "Das verstehe ich, aber das meiste kann eine Stunde warten. Sie könnten zum Beispiel nur einmal pro Stunde aufs Handy schauen.", "en": "I understand, but most things can wait an hour. You could, for example, look at your phone only once an hour.",
+      "note": "Understanding the objection first, then advising: *Das verstehe ich, aber …* – *Sie könnten …*" },
+    { "id": "13", "role": "T", "text": "Gute Idee. Darf ich Ihnen auch einen Tipp geben? Es gibt Apps, die zeigen, wie viel Zeit man am Handy verbringt.", "en": "Good idea. May I give you a tip too? There are apps that show how much time you spend on your phone." },
+    { "id": "14", "role": "S", "text": "Das klingt interessant, aber ich fürchte, das Ergebnis würde mir nicht gefallen.", "en": "That sounds interesting, but I'm afraid I wouldn't like the result." },
+    { "id": "15", "role": "T", "text": "Mir hat es am Anfang auch nicht gefallen, aber seitdem bin ich viel bewusster online.", "en": "I didn't like it at first either, but since then I've been online much more consciously." }
+  ],
+  "variants": [
+    { "id": "du", "direction": "Diesmal sind Sie beide Studierende und duzen sich.",
+      "lines": {
+        "1": "Entschuldigung, weißt du, ob es in diesem Zug WLAN gibt?",
+        "2": { "text": "Ja, aber leider funktioniert es nur in der ersten Klasse richtig. Musst du noch arbeiten?",
+          "accepted": ["Ja, aber es funktioniert leider nur in der ersten Klasse richtig. Musst du noch arbeiten?"] },
+        "3": "Ja, ich fahre zu meinen Eltern nach Salzburg und muss bis morgen noch eine Seminararbeit abgeben. Wohin fährst du?",
+        "7": "Und wie hast du das geändert?",
+        "10": { "text": "Hast du schon mal versucht, die Benachrichtigungen beim Lernen auszuschalten?",
+          "accepted": ["Hast du schon einmal versucht, die Benachrichtigungen beim Lernen auszuschalten?"] },
+        "12": "Das verstehe ich, aber das meiste kann eine Stunde warten. Du könntest zum Beispiel nur einmal pro Stunde aufs Handy schauen.",
+        "13": "Gute Idee. Darf ich dir auch einen Tipp geben? Es gibt Apps, die zeigen, wie viel Zeit man am Handy verbringt."
+      } },
+    { "id": "bruder", "direction": "Diesmal fährt Sabine nicht zu einer Freundin, sondern zu ihrem Bruder.",
+      "lines": {
+        "4": "Nach Innsbruck, zu meinem Bruder. Ehrlich gesagt bin ich ganz froh, wenn ich mal ein paar Stunden offline bin."
+      } }
+  ]
+}

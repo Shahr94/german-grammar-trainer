@@ -1,0 +1,144 @@
+{
+  "task": "ÖSD B2 · Aufgabe 3: Meinungsaustausch · ca. 5 Minuten",
+  "situation": "Sie haben zwei Meinungen zum Thema Homeoffice gelesen und diskutieren darüber. Miriam: „Zu Hause spare ich Zeit und kann mir die Arbeit selbst einteilen.“ Felix: „Im Homeoffice fehlen mir die Kollegen, und Arbeit und Freizeit vermischen sich.“",
+  "points": [
+    "Vertreten Sie den Standpunkt Ihrer Person und begründen Sie ihn.",
+    "Reagieren Sie auf die Argumente Ihres Gesprächspartners: zustimmen, widersprechen, nachfragen.",
+    "Bringen Sie weitere Aspekte ins Gespräch ein (Familie, Konzentration, Kontakt).",
+    "Stellen Sie Vor- und Nachteile gegenüber und suchen Sie am Ende einen Kompromiss."
+  ],
+  "roles": {
+    "M": "Miriam",
+    "F": "Felix"
+  },
+  "lines": [
+    {
+      "id": "1",
+      "role": "M",
+      "text": "Ich muss sagen, dass ich ganz klar für das Homeoffice bin.",
+      "en": "I have to say that I'm clearly in favour of working from home.",
+      "note": "State your position right at the start (Standpunkt darlegen): *Ich bin für / gegen …*"
+    },
+    {
+      "id": "2",
+      "role": "F",
+      "text": "Wirklich? Das sehe ich ehrlich gesagt ganz anders. Warum denn?",
+      "en": "Really? To be honest, I see it quite differently. Why?",
+      "note": "Disagreeing politely: *Das sehe ich (ganz) anders.*"
+    },
+    {
+      "id": "3",
+      "role": "M",
+      "text": "Für mich ist der wichtigste Punkt die Zeit. Ich spare jeden Tag fast zwei Stunden, weil ich nicht ins Büro pendeln muss.",
+      "en": "For me the most important point is time. I save almost two hours every day because I don't have to commute to the office.",
+      "note": "Giving a reason: *Der wichtigste Punkt ist …* + *weil* (verb at the end)."
+    },
+    {
+      "id": "4",
+      "role": "F",
+      "text": "Das stimmt zwar, aber dafür fehlt mir der Kontakt zu den Kollegen. Viele Probleme lassen sich in einem kurzen Gespräch an der Kaffeemaschine schneller lösen.",
+      "en": "That's true, but on the other hand I miss contact with my colleagues. Many problems can be solved faster in a short chat at the coffee machine.",
+      "note": "Conceding, then objecting: *Das stimmt zwar, aber …* – *sich lösen lassen* = can be solved."
+    },
+    {
+      "id": "5",
+      "role": "M",
+      "text": "Da haben Sie nicht ganz unrecht. Aber dafür gibt es doch Videokonferenzen.",
+      "en": "You're not entirely wrong there. But that's what video calls are for."
+    },
+    {
+      "id": "6",
+      "role": "F",
+      "text": "Ich finde, Videokonferenzen können ein persönliches Gespräch nicht ersetzen. Außerdem fällt es vielen schwer, zu Hause Arbeit und Freizeit zu trennen.",
+      "en": "I think video calls can't replace a personal conversation. Besides, many people find it hard to separate work and free time at home.",
+      "note": "Adding an argument: *Außerdem …* – *es fällt jemandem (Dativ) schwer, … zu …*"
+    },
+    {
+      "id": "7",
+      "role": "M",
+      "text": "Das ist ein wichtiges Argument. Deshalb sollte man sich zu Hause einen festen Arbeitsplatz einrichten und feste Arbeitszeiten haben.",
+      "en": "That's an important argument. That's why you should set up a fixed workplace at home and have fixed working hours.",
+      "note": "Acknowledging the other side and offering a solution: *Das ist ein wichtiges Argument. Deshalb sollte man …*"
+    },
+    {
+      "id": "8",
+      "role": "F",
+      "text": "Das ist leichter gesagt als getan, wenn man eine kleine Wohnung und zwei Kinder hat.",
+      "en": "That's easier said than done when you have a small flat and two children."
+    },
+    {
+      "id": "9",
+      "role": "M",
+      "text": "Gerade für Eltern ist das Homeoffice doch ein Vorteil. Sie können ihre Kinder von der Schule abholen und danach weiterarbeiten.",
+      "en": "But working from home is an advantage especially for parents. They can pick up their children from school and then carry on working."
+    },
+    {
+      "id": "10",
+      "role": "F",
+      "text": "Das mag sein. Trotzdem bin ich der Meinung, dass man im Büro konzentrierter arbeitet.",
+      "en": "That may be. Still, I'm of the opinion that people work with more focus in the office.",
+      "note": "*Das mag sein. Trotzdem …* – partial agreement, then sticking to your view. After *trotzdem* the verb comes next."
+    },
+    {
+      "id": "11",
+      "role": "M",
+      "text": "Wie wäre es mit einem Kompromiss: zwei oder drei Tage im Büro und den Rest der Woche zu Hause?",
+      "en": "How about a compromise: two or three days in the office and the rest of the week at home?",
+      "note": "Suggesting a compromise: *Wie wäre es mit …?* (dative)."
+    },
+    {
+      "id": "12",
+      "role": "F",
+      "text": "Damit könnte ich leben. So hätte man die Vorteile von beidem.",
+      "en": "I could live with that. That way you'd have the advantages of both."
+    },
+    {
+      "id": "13",
+      "role": "M",
+      "text": "Genau. Am Ende sollte jeder selbst entscheiden können, wo er am besten arbeitet.",
+      "en": "Exactly. In the end everyone should be able to decide for themselves where they work best."
+    },
+    {
+      "id": "14",
+      "role": "F",
+      "text": "Da stimme ich Ihnen zu. Wichtig ist, dass die Arbeit gut gemacht wird, egal wo.",
+      "en": "I agree with you there. What matters is that the work gets done well, no matter where.",
+      "note": "Agreeing: *Da stimme ich Ihnen zu* (dative). Summing up at the end rounds off the discussion."
+    }
+  ],
+  "variants": [
+    {
+      "id": "du",
+      "direction": "Diesmal sind Sie Kollegen und duzen sich.",
+      "lines": {
+        "5": "Da hast du nicht ganz unrecht. Aber dafür gibt es doch Videokonferenzen.",
+        "14": "Da stimme ich dir zu. Wichtig ist, dass die Arbeit gut gemacht wird, egal wo."
+      }
+    },
+    {
+      "id": "irreal",
+      "direction": "Diesmal hat Felix noch nie im Homeoffice gearbeitet. Er spricht darüber, wie es für ihn wäre (Konjunktiv II).",
+      "lines": {
+        "4": {
+          "text": "Das stimmt zwar, aber dafür würde mir der Kontakt zu den Kollegen fehlen. Viele Probleme lassen sich in einem kurzen Gespräch an der Kaffeemaschine schneller lösen.",
+          "accepted": [
+            "Das stimmt zwar, aber dafür würde mir der Kontakt zu den Kollegen fehlen. Viele Probleme lassen sich bei einem kurzen Gespräch an der Kaffeemaschine schneller lösen."
+          ],
+          "hint": "Only the first sentence changes: … würde mir … fehlen."
+        },
+        "6": {
+          "text": "Ich finde, Videokonferenzen können ein persönliches Gespräch nicht ersetzen. Außerdem würde es mir schwerfallen, zu Hause Arbeit und Freizeit zu trennen.",
+          "hint": "Now about himself: … würde es mir schwerfallen …"
+        },
+        "8": {
+          "text": "Das wäre bei mir schwierig, denn ich habe eine kleine Wohnung und zwei Kinder.",
+          "hint": "Das wäre bei mir …, denn …"
+        },
+        "10": {
+          "text": "Das mag sein. Trotzdem glaube ich, dass ich im Büro konzentrierter arbeiten würde.",
+          "hint": "Trotzdem glaube ich, dass ich … würde."
+        }
+      }
+    }
+  ]
+}

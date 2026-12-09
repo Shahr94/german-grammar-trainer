@@ -244,6 +244,8 @@ export function validateDialogue(d, id) {
     if (!l?.text) w.push(`${lid}: no text.`);
   });
   roles.forEach((r) => { if (!d.lines.some((l) => l.role === r)) w.push(`${id}: role ${r} has no lines.`); });
+  if (d.task != null && typeof d.task !== 'string') w.push(`${id}: "task" must be a string.`);
+  if (d.points != null && !(Array.isArray(d.points) && d.points.every((p) => typeof p === 'string'))) w.push(`${id}: "points" must be a list of strings.`);
   const vids = new Set();
   (d.variants || []).forEach((v, i) => {
     const vid = `${id}/variant ${v?.id ?? `#${i}`}`;
