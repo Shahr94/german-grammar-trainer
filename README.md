@@ -103,6 +103,28 @@ node tools/check-content.mjs ../german-trainer-private
 - **Lessons and decks:** you can switch whole lessons or decks off on their section page.
 - **Daily limits:** grammar and vocabulary each have their own new-cards-per-day setting.
 
+## Roadmap and progress
+
+The Grammatik page can show a **roadmap**: levels (B2 → C1 → C2), split into groups, each made of stops. Define it in `roadmap.json` next to `lessons.json`. A private `roadmap.json` replaces the public one.
+
+```json
+{ "levels": [
+  { "id": "B2", "title": "B2", "groups": [
+    { "title": "Verben", "nodes": [
+      { "id": "b2-k01-konjunktiv-2", "title": "K1 Konjunktiv II" },
+      { "id": "b2-q20-als-ob", "title": "Q20 Irreale Vergleichssätze", "lessons": ["b2-q20-als-ob"] }
+    ] } ] } ] }
+```
+
+- A stop's `lessons` default to `[id]`. You can list stops whose lessons don't exist yet: they show as *coming soon* and don't block the path. When a lesson with that id is added, the stop fills in by itself.
+- **Unlocking:** new grammar cards come only from open stops, in roadmap order. A stop is **passed** when every card has been started and 80% are learned (FSRS review state). Then the next stop opens. You can unlock a stop early, and practise any open stop at any time. A passed stop stays passed even if cards lapse later.
+- **Extras:** grammar lessons that are not on the roadmap (exam practice, for example) get every third new card. Switch them off on the Grammatik page if you want only the roadmap.
+- **Stars:** ★ passed · ★★ every card learned and stable for at least a week · ★★★ stable for a month.
+- **XP:** a right answer gives 10 XP, a wrong one 4 (practice: 5 and 2), and dialogue lines count the same way. Passing a stop gives 50 XP, finishing a level 300 XP.
+- **Daily goal and streak:** set the daily goal in Settings (default 50 XP). A day counts for the streak when you reach the goal.
+- **Badges** are listed on the start page.
+- Everything is worked out from the synced progress, so it is the same on every device. When old logs are trimmed, their daily totals are kept (`xpDays`).
+
 ## Sync
 
 Open Settings → Sync between devices and paste a GitHub token that has only the `gist` scope. Use the same token on each device. Progress is stored in a private gist called `grammatik-trainer-progress.json` and merged on every sync: the newest review of each card wins, and no review history is lost.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matches, findSpan, buildUnits, mergeStores, normalizeStore, defaultStore, validateLesson, usableQuestions, wordDiff, fromManifest, validateDialogue, dialogueLines, firstLetters, halfHidden } from '../lib.js';
+import { matches, findSpan, buildUnits, mergeStores, normalizeStore, defaultStore, validateLesson, usableQuestions, wordDiff, fromManifest, validateDialogue, dialogueLines, firstLetters, halfHidden,
+  trimLogs, dailyActivity, streakInfo, totalXp, XP, localDay, validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary } from '../lib.js';
 
 test('answers ignore case, punctuation, hyphens and ß/ss', () => {
   assert.ok(matches('ist', ['Ist']));
@@ -157,4 +158,73 @@ test('mergeStores keeps the newer learning step of a dialogue line and drops ste
   const m = mergeStores(a, b);
   assert.deepEqual(m.lineSteps, { 'd:x/1': { s: 3, t: 200 } });
   assert.deepEqual(mergeStores(defaultStore(), { cards: {} }).lineSteps, {}, 'old stores without lineSteps merge fine');
+});
+
+const at = (d, h = 12) => new Date(`${d}T${String(h).padStart(2, '0')}:00:00`).toISOString();
+
+test('XP, daily goal and streaks come from the logs', () => {
+  const st = defaultStore();
+  const log = (d, correct, extra = {}) => st.logs.push({ t: at(d), q: `x/${st.logs.length}`, correct, ...extra });
+  for (const d of ['2026-03-01', '2026-03-02', '2026-03-03', '2026-03-05']) for (let i = 0; i < 5; i++) log(d, true);
+  log('2026-03-06', false); log('2026-03-06', true, { practice: true });
+  const act = dailyActivity(st);
+  assert.equal(act['2026-03-01'].xp, 50);
+  assert.equal(act['2026-03-06'].xp, XP.wrong + XP.practiceRight);
+  const s = streakInfo(act, 50, '2026-03-06');
+  assert.deepEqual([s.current, s.best, s.todayMet], [1, 3, false], 'today not met yet: the streak runs to yesterday');
+  assert.equal(streakInfo(act, 50, '2026-03-08').current, 0, 'a missed day breaks it');
+  assert.equal(totalXp(act, { 'node:a': 'x', 'level:B2': 'x', first: 'x' }), 200 + 9 + XP.node + XP.level);
+});
+
+test('trimming logs keeps the XP of whole days', () => {
+  const st = defaultStore();
+  for (const d of ['2026-01-01', '2026-01-02', '2026-01-03']) for (let i = 0; i < 4; i++) st.logs.push({ t: at(d, 8 + i), q: `${d}/${i}`, correct: i % 2 === 0 });
+  const before = dailyActivity(st);
+  trimLogs(st, 6); // must drop 6 → the first day and the second day go entirely
+  assert.equal(st.logs.length, 4);
+  assert.deepEqual(Object.keys(st.xpDays).sort(), ['2026-01-01', '2026-01-02']);
+  assert.deepEqual(dailyActivity(st)['2026-01-02'].xp, before['2026-01-02'].xp);
+  assert.equal(Object.values(dailyActivity(st)).reduce((a, v) => a + v.xp, 0), Object.values(before).reduce((a, v) => a + v.xp, 0));
+  // merging with a device that still has those logs does not count them twice
+  const other = defaultStore();
+  other.logs = [{ t: at('2026-01-01', 8), q: '2026-01-01/0', correct: true }];
+  const m = mergeStores(st, other);
+  assert.equal(dailyActivity(m)['2026-01-01'].xp, before['2026-01-01'].xp);
+  assert.ok(!m.logs.some((l) => localDay(l.t) === '2026-01-01'));
+});
+
+test('badges merge as a union, keeping the earliest date', () => {
+  const a = defaultStore(), b = defaultStore();
+  a.badges = { first: '2026-01-02T00:00:00Z', 'node:x': '2026-01-05T00:00:00Z' };
+  b.badges = { first: '2026-01-01T00:00:00Z', 'streak-3': '2026-01-04T00:00:00Z' };
+  assert.deepEqual(mergeStores(a, b).badges, { first: '2026-01-01T00:00:00Z', 'node:x': '2026-01-05T00:00:00Z', 'streak-3': '2026-01-04T00:00:00Z' });
+});
+
+test('roadmap: stops open one after another; empty ones are skipped', () => {
+  const r = { levels: [{ id: 'B2', groups: [{ title: 'Verben', nodes: [{ id: 'a', title: 'A' }, { id: 'soon', title: 'S' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C' }] }] },
+    { id: 'C1', groups: [{ title: 'Satz', nodes: [{ id: 'd', title: 'D', lessons: ['d1', 'd2'] }] }] }] };
+  assert.deepEqual(validateRoadmap(r), []);
+  assert.ok(validateRoadmap({ levels: [{ id: 'X', groups: [{ nodes: [{ id: 'a', title: 'A' }, { id: 'a', title: 'B' }] }] }] }).some((w) => w.includes('duplicate')));
+  const nodes = roadmapNodes(r);
+  assert.deepEqual(nodes.find((n) => n.id === 'd').lessons, ['d1', 'd2']);
+  const units = { a: ['a1', 'a2', 'a3', 'a4', 'a5'], b: ['b1'], c: ['c1'], d1: ['d1'], d2: ['d2'] };
+  const prog = (cards) => (n) => nodeProgress(n.lessons.flatMap((l) => (units[l] || []).map((key) => ({ key }))), cards);
+  const learned = (s = 10) => ({ state: 2, stability: s });
+  let st = roadmapStatus(nodes, prog({ a1: learned() }));
+  assert.deepEqual(st.nodes.map((n) => n.status), ['open', 'soon', 'locked', 'locked', 'locked']);
+  assert.equal(st.current.id, 'a');
+  // 4 of 5 learned (80 %) and all started → passed, B opens (the empty stop is skipped)
+  const cards = { a1: learned(), a2: learned(), a3: learned(), a4: learned(), a5: { state: 1, stability: 1 } };
+  st = roadmapStatus(nodes, prog(cards));
+  assert.deepEqual(st.nodes.map((n) => n.status), ['passed', 'soon', 'open', 'locked', 'locked']);
+  assert.equal(st.nodes[0].stars, 1);
+  // a passed stop stays passed through its badge; an unlocked stop opens early
+  st = roadmapStatus(nodes, prog({}), { 'node:a': 'x' }, ['d']);
+  assert.deepEqual(st.nodes.map((n) => n.status), ['passed', 'soon', 'open', 'locked', 'open']);
+  // stars
+  const all = (s) => Object.fromEntries(units.a.map((k) => [k, learned(s)]));
+  assert.equal(roadmapStatus(nodes, prog(all(8))).nodes[0].stars, 2);
+  assert.equal(roadmapStatus(nodes, prog(all(40))).nodes[0].stars, 3);
+  const lv = levelSummary(roadmapStatus(nodes, prog({ ...all(40), b1: learned(), c1: learned() })));
+  assert.deepEqual(lv.map((l) => [l.id, l.stops, l.passed, l.soon, l.done]), [['B2', 3, 3, 1, false], ['C1', 1, 0, 0, false]]);
 });

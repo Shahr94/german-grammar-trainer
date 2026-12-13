@@ -3,7 +3,8 @@ import { fsrs, generatorParameters, createEmptyCard, Rating } from './vendor/ts-
 import {
   TYPES, RULE_CARD_MIN, MAX_LOGS, matches, stripPunct, findSpan, validateLesson, usableQuestions,
   buildUnits, sectionOf, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord, wordDiff, fromManifest,
-  validateDialogue,
+  validateDialogue, trimLogs, dailyActivity, streakInfo, totalXp, BADGES, XP, xpOfLog,
+  validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary, PASS_SHARE,
 } from './lib.js';
 import { initDialogues } from './dialogue.js';
 
@@ -34,6 +35,11 @@ let dialogueWarnings = [];
 let dlg = null;        // dialogue trainer (dialogue.js)
 const sectionOfKey = new Map(); // question/word key → 'grammar' | 'vocab'
 let ruleLabels = {};
+let roadmap = null;    // roadmap.json (the private one wins over the public one)
+let roadNodes = [];    // its stops in order (lib.roadmapNodes)
+const unitsByLesson = new Map(); // grammar lesson id → its scheduling units
+let roadCache = null;  // roadmapStatus(), cleared on every save
+let booted = false;
 let store;
 let scheduler;
 let session = null;    // { sec, mode: 'review' | 'practice', done, correct, lastQ, queue?, rule?, title? }
@@ -77,6 +83,8 @@ function loadStore() {
   try { return normalizeStore(JSON.parse(localStorage.getItem(STORE_KEY))); } catch { return defaultStore(); }
 }
 function save({ sync = true } = {}) {
+  roadCache = null;
+  checkAchievements();
   try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { console.warn('Could not save progress', e); }
   if (sync) scheduleSync();
 }
@@ -108,7 +116,25 @@ const cardOf = (u) => store.cards[u.key];
 const dueTime = (u) => new Date(cardOf(u).due).getTime();
 const newToday = (sec) => store.newByDay[sec.dayKey()] || 0;
 const newLeft = (sec) => Math.max(0, Number(sec.limit()) - newToday(sec));
-const unseenUnits = (sec) => activeUnits(sec).filter((u) => !cardOf(u));
+// With a roadmap, new grammar cards come only from open stops, in roadmap order. Lessons that are not on
+// the roadmap (extras such as exam practice) get every third new card, so they are not starved.
+const lessonOfUnit = (u) => u.questions[0].lesson;
+function unseenUnits(sec) {
+  const all = activeUnits(sec).filter((u) => !cardOf(u));
+  if (sec.id !== 'grammar' || !roadNodes.length) return all;
+  const rank = new Map();
+  for (const n of roadState().nodes) for (const id of n.lessons) rank.set(id, n.status === 'open' || n.status === 'passed' ? n.index : null);
+  const road = all.filter((u) => rank.get(lessonOfUnit(u)) != null).sort((a, b) => rank.get(lessonOfUnit(a)) - rank.get(lessonOfUnit(b)) || a.order - b.order);
+  const extra = all.filter((u) => !rank.has(lessonOfUnit(u)));
+  return newToday(sec) % 3 === 2 || !road.length ? [...extra, ...road] : [...road, ...extra];
+}
+function roadState() {
+  if (!roadCache) {
+    roadCache = roadmapStatus(roadNodes, (n) => nodeProgress(n.lessons.flatMap((id) => unitsByLesson.get(id) || []), store.cards),
+      store.badges, store.settings.unlocked || []);
+  }
+  return roadCache;
+}
 const dueUnits = (sec, now = Date.now()) => activeUnits(sec).filter((u) => cardOf(u) && dueTime(u) <= now).sort((a, b) => dueTime(a) - dueTime(b));
 
 function pickUnit(sec, excludeKey) {
@@ -187,8 +213,10 @@ function renderStart() {
   put(app,
     h('section', { class: 'card' },
       h('h1', {}, 'Guten Tag!'),
+      playerStrip(),
       h('p', { class: 'muted' }, 'What do you want to practise?'),
       h('div', { class: 'tiles' }, Object.values(SECTIONS).map(sectionTile), dialogueTile())),
+    renderBadges(),
     renderSettings());
 }
 function sectionTile(sec) {
@@ -199,7 +227,8 @@ function sectionTile(sec) {
     h('span', { class: 'muted small' }, sec.sub),
     h('span', { class: `tile-count${todo ? ' has' : ''}` },
       !st.total ? `No ${sec.item}s yet` : todo ? `${st.due} due · ${st.fresh} new` : 'All done for now'),
-    h('span', { class: 'muted small' }, st.total ? `${st.started}/${st.total} cards started` : ''));
+    h('span', { class: 'muted small' }, st.total ? `${st.started}/${st.total} cards started` : ''),
+    sec.id === 'grammar' && roadNodes.length && roadState().current ? h('span', { class: 'muted small' }, `▶ ${roadState().current.title}`) : null);
 }
 
 function dialogueTile() {
@@ -209,6 +238,143 @@ function dialogueTile() {
     h('span', { class: 'muted small' }, 'Speaking: learn a role'),
     h('span', { class: `tile-count${st.due ? ' has' : ''}` }, !st.count ? 'No dialogues yet' : st.due ? `${st.due} due` : 'All done for now'),
     h('span', { class: 'muted small' }, st.count ? `${st.count} dialogue(s)` : ''));
+}
+
+/* ---------- gamification ---------- */
+const goal = () => Number(store.settings.dailyGoal) || 50;
+const fmtNum = (n) => n.toLocaleString('en-US');
+const bar = (share, cls = '') => h('div', { class: `bar ${cls}` }, h('i', { style: `width:${Math.round(Math.min(1, Math.max(0, share)) * 100)}%` }));
+// The level you are working on: the level of the current roadmap stop (or the last one when all are passed).
+function levelNow() {
+  if (!roadNodes.length) return null;
+  const st = roadState();
+  const levels = levelSummary(st).filter((l) => l.stops);
+  if (!levels.length) return null;
+  return levels.find((l) => l.id === st.current?.level) || levels.find((l) => !l.done) || levels[levels.length - 1];
+}
+function playerStrip() {
+  const act = dailyActivity(store);
+  const s = streakInfo(act, goal(), today());
+  const lv = levelNow();
+  return h('div', { class: 'player' },
+    h('div', { class: `p-box p-streak${s.todayMet ? ' lit' : ''}`, title: `Best streak: ${s.best} day(s). A day counts when you reach your daily goal.` },
+      h('b', {}, `🔥 ${s.current}`), h('span', {}, s.todayMet ? 'day streak · today done' : 'day streak')),
+    h('div', { class: 'p-box p-goal' },
+      h('div', { class: 'p-row' }, h('span', {}, 'Daily goal'), h('b', {}, `${fmtNum(s.todayXp)} / ${goal()} XP`)),
+      bar(s.todayXp / goal(), s.todayMet ? 'done' : '')),
+    lv ? h('a', { class: 'p-box p-level', href: '#grammatik', title: 'Your roadmap level' },
+      h('div', { class: 'p-row' }, h('b', {}, lv.id), h('span', {}, `${lv.passed}/${lv.stops + lv.soon} stops`)), bar(lv.passed / (lv.stops + lv.soon))) : null,
+    h('div', { class: 'p-box p-xp' }, h('b', {}, `⚡ ${fmtNum(totalXp(act, store.badges))}`), h('span', {}, 'XP total')));
+}
+function renderBadges() {
+  const got = BADGES.filter((b) => store.badges[b.id]);
+  return h('section', { class: 'card' },
+    h('details', { open: openPanels.has('badges'), ontoggle: (e) => { e.target.open ? openPanels.add('badges') : openPanels.delete('badges'); } },
+      h('summary', {}, h('b', {}, 'Badges '), h('span', { class: 'muted' }, `${got.length}/${BADGES.length} `), got.slice(-8).map((b) => b.icon).join(' ')),
+      h('div', { class: 'badges' }, BADGES.map((b) => {
+        const t = store.badges[b.id];
+        return h('div', { class: `badge${t ? ' got' : ''}`, title: b.desc },
+          h('span', { class: 'b-icon' }, t ? b.icon : '🔒'), h('b', {}, b.title),
+          h('span', { class: 'muted small' }, t ? `${b.desc} · ${new Date(t).toLocaleDateString()}` : b.desc));
+      }))));
+}
+// Grants badges, passed stops and finished levels; shows a toast for each new one. Runs on every save.
+let checking = false;
+let goalMetBefore = null;
+function checkAchievements() {
+  if (checking || !booted) return;
+  checking = true;
+  try {
+    const now = new Date().toISOString();
+    const got = [];
+    const grant = (id, icon, title, sub) => { if (store.badges[id]) return; store.badges[id] = now; got.push({ icon, title, sub }); };
+    if (roadNodes.length) {
+      roadCache = null;
+      for (const n of roadState().nodes) {
+        if (n.status === 'passed' && !store.badges[`node:${n.id}`]) {
+          grant(`node:${n.id}`, '🚩', `Stop passed: ${n.title}`, `+${XP.node} XP`);
+          roadCache = null; // the next stop may open now
+          const next = roadState().nodes.slice(n.index + 1).find((x) => x.status !== 'soon');
+          if (next?.status === 'open' && !next.started) got.push({ icon: '🔓', title: `Unlocked: ${next.title}`, sub: `${next.level} · ${next.group}` });
+        }
+      }
+      for (const lv of levelSummary(roadState())) if (lv.done) grant(`level:${lv.id}`, '🏆', `Level ${lv.id} complete!`, `+${XP.level} XP`);
+    }
+    const act = dailyActivity(store);
+    const days = Object.values(act);
+    const ids = Object.keys(store.badges);
+    const c = {
+      act, streak: streakInfo(act, goal(), today()),
+      answers: days.reduce((x, v) => x + v.n, 0), dialogueAnswers: days.reduce((x, v) => x + (v.dlg || 0), 0),
+      nodesPassed: ids.filter((k) => k.startsWith('node:')).length,
+      levelsDone: ids.filter((k) => k.startsWith('level:')).map((k) => k.slice(6)),
+      wordsStarted: wordUnits.filter(cardOf).length,
+    };
+    for (const b of BADGES) if (b.test(c)) grant(b.id, b.icon, b.title, b.desc);
+    if (goalMetBefore === false && c.streak.todayMet) got.push({ icon: '🎯', title: 'Daily goal reached!', sub: `🔥 ${c.streak.current}-day streak` });
+    goalMetBefore = c.streak.todayMet;
+    if (got.length) { roadCache = null; session?.earned?.push(...got); showToasts(got); }
+  } finally { checking = false; }
+}
+function showToasts(list) {
+  let box = document.getElementById('toasts');
+  if (!box) { box = h('div', { id: 'toasts', 'aria-live': 'polite' }); document.body.append(box); }
+  const shown = list.length > 4 ? [...list.slice(0, 3), { icon: '✨', title: `…and ${list.length - 3} more`, sub: 'See Badges and the roadmap' }] : list;
+  shown.forEach((t, i) => setTimeout(() => {
+    const el = h('div', { class: 'toast' }, h('span', { class: 't-icon' }, t.icon), h('div', {}, h('b', {}, t.title), t.sub ? h('span', {}, t.sub) : null));
+    box.append(el);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, 4500);
+  }, i * 350));
+}
+
+/* ---------- roadmap ---------- */
+const STATUS_ICON = { passed: '✓', open: '▶', locked: '🔒', soon: '⏳' };
+const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
+function startNodePractice(n) {
+  const qs = questions.filter((q) => n.lessons.includes(q.lesson) && q.section === 'grammar');
+  beginSession({ sec: SECTIONS.grammar, mode: 'practice', title: n.title, queue: shuffled(qs), total: qs.length });
+}
+function renderRoadmap() {
+  if (!roadNodes.length) return null;
+  const st = roadState();
+  const levels = levelSummary(st);
+  const cur = st.current;
+  const nodeRow = (n) => h('li', { class: `node ${n.status}${n === cur ? ' current' : ''}` },
+    h('span', { class: 'n-icon', 'aria-label': n.status }, STATUS_ICON[n.status]),
+    h('span', { class: 'n-title' }, n.title,
+      n.status === 'soon' ? h('span', { class: 'muted small' }, ' · coming soon') : null),
+    h('span', { class: 'n-meta muted small' },
+      n.status === 'passed' ? h('span', { class: 'stars', title: '★ passed · ★★ all learned and stable for a week · ★★★ stable for a month' }, starText(n.stars))
+        : n.total ? `${n.learned}/${n.total} learned` : ''),
+    n.status === 'open' || n.status === 'passed' ? h('button', { class: 'btn tiny', onclick: () => startNodePractice(n) }, 'Practise')
+      : n.status === 'locked' ? h('button', { class: 'btn tiny ghost', onclick: () => {
+        if (!confirm(`Unlock “${n.title}” now? New cards will then also come from this stop.`)) return;
+        changeSettings({ unlocked: [...(store.settings.unlocked || []), n.id] }); rerender();
+      } }, 'Unlock') : h('span'));
+  return h('section', { class: 'card roadmap' },
+    h('h2', {}, 'Roadmap'),
+    h('p', { class: 'muted small' }, `New cards come from your current stop. A stop is passed when you’ve learned ${Math.round(PASS_SHARE * 100)}% of its cards; then the next one opens. You can still practise any open stop, or unlock a stop early.`),
+    h('div', { class: 'levels' }, levels.map((lv) => h('div', { class: `lv${lv.done ? ' done' : ''}${lv.id === cur?.level ? ' now' : ''}` },
+      h('div', { class: 'p-row' }, h('b', {}, `${lv.done ? '🏆 ' : ''}${lv.title}`), h('span', { class: 'muted small' }, `${lv.passed}/${lv.stops + lv.soon} stops`)),
+      bar(lv.passed / (lv.stops + lv.soon || 1), lv.done ? 'done' : '')))),
+    cur ? h('div', { class: 'now-box' },
+      h('div', {}, h('span', { class: 'muted small' }, `Current stop · ${cur.level} · ${cur.group}`), h('b', {}, cur.title),
+        bar(cur.total ? cur.learned / (Math.ceil(PASS_SHARE * cur.total)) : 0),
+        h('span', { class: 'muted small' }, `${cur.learned} of ${Math.ceil(PASS_SHARE * cur.total)} cards learned to pass · ${cur.total - cur.started} not started yet`)),
+      h('button', { class: 'btn primary', onclick: () => startReview(SECTIONS.grammar) }, 'Continue'))
+      : h('p', { class: 'muted' }, st.nodes.some((n) => n.status === 'locked') ? '' : 'Every stop with content is passed. 🎉'),
+    levels.map((lv) => {
+      const id = `lv-${lv.id}`;
+      const open = openPanels.has(id) || (!openPanels.has(`${id}-closed`) && lv.id === cur?.level);
+      const groups = [...new Set(st.nodes.filter((n) => n.level === lv.id).map((n) => n.group))];
+      return h('details', { class: 'lv-list', open, ontoggle: (e) => {
+        openPanels.delete(id); openPanels.delete(`${id}-closed`);
+        openPanels.add(e.target.open ? id : `${id}-closed`);
+      } },
+        h('summary', {}, h('b', {}, lv.title), h('span', { class: 'muted small' }, ` · ${lv.passed}/${lv.stops + lv.soon} stops passed${lv.soon ? ` · ${lv.soon} not added yet` : ''}`)),
+        groups.map((g) => h('div', { class: 'grp' }, h('h3', {}, g || lv.title),
+          h('ol', { class: 'path' }, st.nodes.filter((n) => n.level === lv.id && n.group === g).map(nodeRow)))));
+    }));
 }
 
 /* ---------- section pages ---------- */
@@ -232,6 +398,7 @@ function renderSectionHome(sec) {
         !st.total ? h('span', { class: 'muted small' }, 'Connect your private lessons under Settings on the start page, or add lessons to this repository.') : null,
         !st.canStart && st.upcoming ? h('span', { class: 'muted' }, `Next review in ${formatInterval(st.upcoming - Date.now())}`) : null,
         !st.canStart && unseenUnits(sec).length ? h('span', { class: 'muted small' }, `Daily new limit reached – raise it in Settings on the start page to learn more today, or use Practise below.`) : null)),
+    sec.id === 'grammar' ? renderRoadmap() : null,
     renderLessons(sec), secQs(sec).length ? renderRuleTable(sec) : null, sec.id === 'vocab' ? renderDecks() : null,
     warn.length ? h('section', { class: 'card' },
       h('details', {}, h('summary', {}, `Content check: ${warn.length} issue(s)`),
@@ -354,6 +521,9 @@ function renderSettings() {
       h('label', {}, 'New words per day',
         h('input', { type: 'number', min: 0, max: 500, value: store.settings.newWordsPerDay,
           onchange: (e) => { changeSettings({ newWordsPerDay: Math.max(0, Number(e.target.value) || 0) }); rerender(); } })),
+      h('label', {}, 'Daily goal',
+        h('select', { onchange: (e) => { changeSettings({ dailyGoal: Number(e.target.value) }); rerender(); } },
+          [20, 50, 100, 200, 300].map((v) => h('option', { value: v, selected: goal() === v }, `${v} XP`)))),
       h('label', {}, 'Target retention',
         h('select', { onchange: (e) => { changeSettings({ retention: Number(e.target.value) }); rerender(); } },
           [0.8, 0.85, 0.9, 0.95].map((v) => h('option', { value: v, selected: Number(store.settings.retention) === v }, `${Math.round(v * 100)}%`)))),
@@ -386,7 +556,7 @@ async function importProgress(e) {
 
 /* ---------- sessions ---------- */
 function beginSession(s) {
-  session = { done: 0, correct: 0, lastQ: null, lastUnit: null, ...s };
+  session = { done: 0, correct: 0, xp: 0, earned: [], lastQ: null, lastUnit: null, ...s };
   history.pushState({ session: true }, '', `${s.sec.hash}/${s.mode}`);
   nextQuestion();
 }
@@ -411,8 +581,9 @@ function nextQuestion() {
 }
 function updateMeta() {
   if (!session) return;
-  if (session.mode === 'practice') meta.textContent = `Practice · ${session.done}/${session.total}`;
-  else meta.textContent = `${session.done} done · ${dueUnits(session.sec).length + Math.min(newLeft(session.sec), unseenUnits(session.sec).length)} left`;
+  const xp = session.xp ? ` · ⚡ ${session.xp} XP` : '';
+  if (session.mode === 'practice') meta.textContent = `Practice · ${session.done}/${session.total}${xp}`;
+  else meta.textContent = `${session.done} done · ${dueUnits(session.sec).length + Math.min(newLeft(session.sec), unseenUnits(session.sec).length)} left${xp}`;
 }
 function renderDone() {
   current = null; view = 'done';
@@ -420,8 +591,22 @@ function renderDone() {
   put(app, h('section', { class: 'card' },
     h('h1', {}, 'Fertig! 🎉'),
     h('p', {}, `You did ${session.done} ${session.sec.item}(s) and got ${session.correct} right.`),
+    sessionSummary(session),
     h('button', { class: 'btn primary', onclick: leaveSession }, `Back to ${session.sec.title}`)));
   syncNow();
+}
+
+function sessionSummary(s) {
+  const act = dailyActivity(store);
+  const st = streakInfo(act, goal(), today());
+  return h('div', { class: 'summary' },
+    h('div', { class: 'stats' },
+      stat(`+${s.xp}`, 'XP this session'),
+      stat(s.done ? `${Math.round((100 * s.correct) / s.done)}%` : '–', 'right'),
+      stat(`🔥 ${st.current}`, st.todayMet ? 'day streak · goal met' : 'day streak'),
+      stat(`${fmtNum(st.todayXp)}/${goal()}`, 'XP today')),
+    bar(st.todayXp / goal(), st.todayMet ? 'done' : ''),
+    s.earned?.length ? h('ul', { class: 'earned' }, s.earned.map((t) => h('li', {}, h('span', {}, t.icon), ' ', h('b', {}, t.title), t.sub ? h('span', { class: 'muted small' }, ` · ${t.sub}`) : null))) : null);
 }
 
 const RENDERERS = { vocab: renderWord, dynamic_cloze: renderCloze, micro_translation: renderTranslation, syntax_sorting: renderSorting, error_correction: renderErrorCorrection, choice: renderChoice };
@@ -467,6 +652,8 @@ function renderFeedback(q, unit, result) {
   const verdict = result.correct
     ? h('div', { class: `verdict ${result.hintUsed ? 'near' : 'ok'}` }, '✓ Correct', result.hintUsed ? ' (with hint)' : '')
     : h('div', { class: 'verdict bad' }, '✗ Not quite');
+  const xpGain = xpOfLog({ correct: result.correct, practice: session.mode === 'practice' });
+  verdict.append(h('span', { class: 'xp-chip' }, `+${xpGain} XP`));
   const common = [
     verdict,
     result.solution ? h('div', { class: 'solution' }, result.solution) : null,
@@ -504,8 +691,10 @@ function startingCard(unit, now) {
 function logResult(q, unit, rating, result, practice) {
   const now = new Date();
   store.lastShown[q.key] = now.getTime();
-  store.logs.push({ t: now.toISOString(), q: q.key, unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(q.section === 'vocab' ? { kind: 'vocab' } : {}), ...(practice ? { practice: true } : {}) });
-  if (store.logs.length > MAX_LOGS) store.logs.splice(0, store.logs.length - MAX_LOGS);
+  const log = { t: now.toISOString(), q: q.key, unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(q.section === 'vocab' ? { kind: 'vocab' } : {}), ...(practice ? { practice: true } : {}) };
+  store.logs.push(log);
+  trimLogs(store);
+  session.xp += xpOfLog(log);
   session.done++;
   if (result.correct) session.correct++;
   session.lastQ = q.key;
@@ -1041,6 +1230,11 @@ async function loadSource(read, isPrivate) {
     } catch (err) { warnings.push(`Lesson "${l.id}"${tag} could not be loaded: ${err.message}`); }
   }
   Object.assign(ruleLabels, await read('rules.json').catch(() => ({})));
+  const rm = await read('roadmap.json').catch((err) => {
+    if (err.status !== 404) warnings.push(`roadmap.json${tag}: ${err.message}`);
+    return null;
+  });
+  if (rm) { const w = validateRoadmap(rm); warnings.push(...w); if (!w.length) roadmap = rm; }
   const vocabManifest = await read('vocab.json').catch((err) => {
     if (err.status !== 404) vocabWarnings.push(`vocab.json${tag}: ${err.message}`);
     return [];
@@ -1091,15 +1285,25 @@ async function boot() {
     } catch (err) { privateStatus = { text: `Could not load private lessons: ${err.message}`, error: true }; }
   }
   units = buildUnits(questions.filter((q) => q.section === 'grammar'));
+  for (const u of units) {
+    const id = u.questions[0].lesson;
+    if (!unitsByLesson.has(id)) unitsByLesson.set(id, []);
+    unitsByLesson.get(id).push(u);
+  }
+  roadNodes = roadmap ? roadmapNodes(roadmap) : [];
   vocabExUnits = buildUnits(questions.filter((q) => q.section === 'vocab'), Infinity);
   wordUnits = buildWordUnits(words);
   dlg = initDialogues({
     h, put, add, md, textWithBreaks, textInput, umlautKeys, Rating, createEmptyCard, formatInterval, RATINGS, MAX_LOGS, app, meta, go,
-    getStore: () => store, save, getScheduler: () => scheduler,
+    getStore: () => store, save, getScheduler: () => scheduler, trimLogs,
     dialogues: () => dialogues, warnings: () => dialogueWarnings,
     view: () => view, setView: (v) => { view = v; session = null; current = null; },
     isOpen: (id) => openPanels.has(id), setOpen: (id, open) => (open ? openPanels.add(id) : openPanels.delete(id)),
   });
+  booted = true;
+  checkAchievements();
+  goalMetBefore = streakInfo(dailyActivity(store), goal(), today()).todayMet;
+  save({ sync: false });
   route(); // also syncs
 }
 boot();

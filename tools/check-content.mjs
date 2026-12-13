@@ -4,7 +4,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { validateLesson, usableQuestions, buildUnits, validateDeck, usableWords, fromManifest, validateDialogue } from '../lib.js';
+import { validateLesson, usableQuestions, buildUnits, validateDeck, usableWords, fromManifest, validateDialogue, validateRoadmap, roadmapNodes } from '../lib.js';
 
 const roots = [{ url: new URL('../data/', import.meta.url), name: 'public' },
   ...process.argv.slice(2).map((p) => ({ url: pathToFileURL(resolve(p) + '/'), name: p }))];
@@ -18,6 +18,7 @@ const deckIds = new Set();
 let wordCount = 0;
 const dialogueIds = new Set();
 let dialogueCount = 0;
+let roadmap = null;
 
 for (const root of roots) {
   console.log(`— ${root.name}`);
@@ -49,6 +50,14 @@ for (const root of roots) {
     wordCount += ws.length;
     console.log(`${w.length ? '!' : '✓'} deck ${d.id}: ${ws.length} words`);
   }
+  if (existsSync(at('roadmap.json'))) {
+    try {
+      const r = readJson(at('roadmap.json'));
+      const w = validateRoadmap(r);
+      w.forEach((x) => fail(x));
+      if (!w.length) roadmap = r; // a later (private) roadmap replaces an earlier one, as in the app
+    } catch (e) { fail(`roadmap.json: invalid JSON – ${e.message}`); }
+  }
   const dlgs = existsSync(at('dialogues.json')) ? readJson(at('dialogues.json')) : [];
   for (const m of dlgs) {
     if (dialogueIds.has(m.id)) fail(`duplicate dialogue id "${m.id}"`);
@@ -70,4 +79,14 @@ const units = buildUnits(gram);
 console.log(`→ Grammatik: ${gram.length} exercises, ${units.length} FSRS cards (${units.filter((u) => u.kind === 'rule').map((u) => `${u.rule}×${u.questions.length}`).join(', ') || 'no rule cards'})`);
 console.log(`→ Wortschatz: ${all.length - gram.length} exercises (one card each), ${wordCount} words`);
 console.log(`→ Dialoge: ${dialogueCount}`);
+if (roadmap) {
+  const nodes = roadmapNodes(roadmap);
+  const gramLessons = new Set(gram.map((q) => q.lesson));
+  const onRoad = new Set(nodes.flatMap((n) => n.lessons));
+  for (const n of nodes) for (const id of n.lessons) if (lessonIds.has(id) && !gramLessons.has(id)) fail(`roadmap.json: ${n.id} points to "${id}", which has no Grammatik exercises`);
+  const filled = nodes.filter((n) => n.lessons.some((id) => gramLessons.has(id)));
+  const extras = [...gramLessons].filter((id) => !onRoad.has(id));
+  const per = [...new Set(nodes.map((n) => n.level))].map((lv) => `${lv} ${filled.filter((n) => n.level === lv).length}/${nodes.filter((n) => n.level === lv).length}`);
+  console.log(`→ Roadmap: ${per.join(' · ')} stops with content${extras.length ? ` · not on the roadmap (extras): ${extras.length} lesson(s)` : ''}`);
+}
 process.exit(problems ? 1 : 0);

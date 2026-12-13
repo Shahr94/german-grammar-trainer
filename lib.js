@@ -186,7 +186,9 @@ export function defaultStore() {
   return {
     version: 2, cards: {}, logs: [], newByDay: {}, lastShown: {},
     lineSteps: {}, // dialogue lines still being learned: 'd:<dialogue>/<lineId>' → { s: step 0–3, t: ms }
-    settings: { newPerDay: 10, newWordsPerDay: 15, retention: 0.9, disabledLessons: [] }, settingsUpdatedAt: 0,
+    xpDays: {},    // totals for days whose logs were trimmed: 'YYYY-MM-DD' → { xp, n, ok }
+    badges: {},    // earned for good: badge id (also 'node:<id>', 'level:<id>') → ISO date
+    settings: { newPerDay: 10, newWordsPerDay: 15, retention: 0.9, disabledLessons: [], dailyGoal: 50, unlocked: [] }, settingsUpdatedAt: 0,
   };
 }
 export function normalizeStore(s, legacyLessonId = 'passiv-ersatz') {
@@ -211,12 +213,15 @@ export function mergeStores(a, b) {
   }
   const logs = new Map();
   for (const l of [...a.logs, ...b.logs]) logs.set(`${l.t}|${l.q}`, l);
-  out.logs = [...logs.values()].sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0)).slice(-MAX_LOGS);
   for (const src of [a, b]) {
+    for (const [d, v] of Object.entries(src.xpDays || {})) if (!out.xpDays[d] || v.n > out.xpDays[d].n) out.xpDays[d] = v;
+    for (const [k, t] of Object.entries(src.badges || {})) if (!out.badges[k] || t < out.badges[k]) out.badges[k] = t;
     for (const [d, n] of Object.entries(src.newByDay)) out.newByDay[d] = Math.max(out.newByDay[d] || 0, n);
     for (const [k, t] of Object.entries(src.lastShown)) out.lastShown[k] = Math.max(out.lastShown[k] || 0, t);
     for (const [k, v] of Object.entries(src.lineSteps || {})) if (!out.lineSteps[k] || v.t > out.lineSteps[k].t) out.lineSteps[k] = v;
   }
+  out.logs = [...logs.values()].filter((l) => !out.xpDays[localDay(l.t)]).sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0));
+  trimLogs(out);
   const newer = (b.settingsUpdatedAt || 0) > (a.settingsUpdatedAt || 0) ? b : a;
   out.settings = { ...newer.settings };
   out.settingsUpdatedAt = Math.max(a.settingsUpdatedAt || 0, b.settingsUpdatedAt || 0);
@@ -288,4 +293,142 @@ export function halfHidden(text, seed = '') {
     const m = t.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u);
     return m[1] + '_'.repeat(Math.max(2, m[2].length)) + m[3];
   }).join(' ');
+}
+
+/* ---------- gamification ---------- */
+// Everything here is worked out from the synced progress (logs, cards, badges), so it is the same on every device.
+export const XP = { right: 10, wrong: 4, practiceRight: 5, practiceWrong: 2, node: 50, level: 300 };
+export const xpOfLog = (l) => (l.practice ? (l.correct ? XP.practiceRight : XP.practiceWrong) : (l.correct ? XP.right : XP.wrong));
+export const localDay = (t) => new Date(t).toLocaleDateString('sv-SE');
+const shiftDay = (d, n) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv-SE'); };
+
+// Keep at most `max` logs. Whole days are dropped from the oldest end and their totals kept in xpDays,
+// so XP and streaks survive the trimming.
+export function trimLogs(store, max = MAX_LOGS) {
+  if (store.logs.length <= max) return store;
+  const cut = localDay(store.logs[store.logs.length - max - 1].t);
+  const keep = [];
+  store.xpDays = store.xpDays || {};
+  for (const l of store.logs) {
+    const d = localDay(l.t);
+    if (d > cut) { keep.push(l); continue; }
+    const o = store.xpDays[d] || (store.xpDays[d] = { xp: 0, n: 0, ok: 0 });
+    o.xp += xpOfLog(l); o.n++; if (l.correct) o.ok++;
+  }
+  store.logs = keep;
+  return store;
+}
+// Per day: { xp, n (answers), ok (right answers), dlg (dialogue answers) }.
+export function dailyActivity(store) {
+  const out = {};
+  for (const [d, v] of Object.entries(store.xpDays || {})) out[d] = { dlg: 0, ...v };
+  for (const l of store.logs || []) {
+    const d = localDay(l.t);
+    if (store.xpDays?.[d]) continue;
+    const o = out[d] || (out[d] = { xp: 0, n: 0, ok: 0, dlg: 0 });
+    o.xp += xpOfLog(l); o.n++; if (l.correct) o.ok++; if (l.kind === 'dialogue') o.dlg++;
+  }
+  return out;
+}
+// A day counts for the streak when its XP reaches the daily goal. Today only adds to the streak once it is met.
+export function streakInfo(act, goal, today) {
+  const met = (d) => (act[d]?.xp || 0) >= goal;
+  let current = 0;
+  for (let d = met(today) ? today : shiftDay(today, -1); met(d); d = shiftDay(d, -1)) current++;
+  let best = 0, run = 0, prev = null;
+  for (const d of Object.keys(act).filter(met).sort()) {
+    run = prev && shiftDay(prev, 1) === d ? run + 1 : 1;
+    best = Math.max(best, run); prev = d;
+  }
+  return { current, best: Math.max(best, current), todayXp: act[today]?.xp || 0, todayMet: met(today) };
+}
+export function totalXp(act, badges = {}) {
+  const ids = Object.keys(badges);
+  return Object.values(act).reduce((s, v) => s + v.xp, 0)
+    + XP.node * ids.filter((k) => k.startsWith('node:')).length + XP.level * ids.filter((k) => k.startsWith('level:')).length;
+}
+// Badges. `test` gets { act, streak, answers, nodesPassed, levelsDone, dialogueAnswers, wordsStarted }.
+export const BADGES = [
+  { id: 'first', icon: '🌱', title: 'Erste Schritte', desc: 'Answer your first exercise.', test: (c) => c.answers >= 1 },
+  { id: 'answers-100', icon: '💯', title: 'Hundert', desc: '100 answers.', test: (c) => c.answers >= 100 },
+  { id: 'answers-1000', icon: '🏋️', title: 'Fleißig', desc: '1,000 answers.', test: (c) => c.answers >= 1000 },
+  { id: 'answers-5000', icon: '🏔️', title: 'Unermüdlich', desc: '5,000 answers.', test: (c) => c.answers >= 5000 },
+  { id: 'streak-3', icon: '🔥', title: 'Drei Tage', desc: 'Meet your daily goal 3 days in a row.', test: (c) => c.streak.best >= 3 },
+  { id: 'streak-7', icon: '📅', title: 'Eine Woche', desc: 'A 7-day streak.', test: (c) => c.streak.best >= 7 },
+  { id: 'streak-30', icon: '🗓️', title: 'Ein Monat', desc: 'A 30-day streak.', test: (c) => c.streak.best >= 30 },
+  { id: 'streak-100', icon: '👑', title: 'Hundert Tage', desc: 'A 100-day streak.', test: (c) => c.streak.best >= 100 },
+  { id: 'big-day', icon: '⚡', title: 'Großer Tag', desc: 'Earn 300 XP in one day.', test: (c) => Object.values(c.act).some((v) => v.xp >= 300) },
+  { id: 'node-1', icon: '🚩', title: 'Erste Etappe', desc: 'Pass your first roadmap stop.', test: (c) => c.nodesPassed >= 1 },
+  { id: 'node-10', icon: '🧭', title: 'Unterwegs', desc: 'Pass 10 roadmap stops.', test: (c) => c.nodesPassed >= 10 },
+  { id: 'node-50', icon: '🗺️', title: 'Weit gereist', desc: 'Pass 50 roadmap stops.', test: (c) => c.nodesPassed >= 50 },
+  { id: 'level-B2', icon: '🥉', title: 'B2 geschafft', desc: 'Pass every B2 stop.', test: (c) => c.levelsDone.includes('B2') },
+  { id: 'level-C1', icon: '🥈', title: 'C1 geschafft', desc: 'Pass every C1 stop.', test: (c) => c.levelsDone.includes('C1') },
+  { id: 'level-C2', icon: '🥇', title: 'C2 geschafft', desc: 'Pass every C2 stop.', test: (c) => c.levelsDone.includes('C2') },
+  { id: 'dialogue-50', icon: '🗣️', title: 'Gesprächig', desc: '50 dialogue lines practised.', test: (c) => c.dialogueAnswers >= 50 },
+  { id: 'words-100', icon: '📚', title: 'Wortschatz', desc: 'Start 100 vocabulary cards.', test: (c) => c.wordsStarted >= 100 },
+];
+
+/* ---------- roadmap ---------- */
+// roadmap.json: { levels: [{ id: 'B2', title?, groups: [{ title, nodes: [{ id, title, lessons?: [lessonId…] }] }] }] }.
+// A node's lessons default to [node.id]. A node whose lessons don't exist yet is shown as "coming soon".
+export const PASS_SHARE = 0.8; // share of a stop's cards that must be learned (FSRS review state) to pass it
+export function validateRoadmap(r) {
+  if (!r || !Array.isArray(r.levels)) return ['roadmap.json: needs a "levels" list.'];
+  const w = [], ids = new Set();
+  r.levels.forEach((lv, i) => {
+    if (!lv?.id) w.push(`roadmap.json: level #${i + 1} has no id.`);
+    if (!Array.isArray(lv?.groups)) { w.push(`roadmap.json: level ${lv?.id} has no "groups" list.`); return; }
+    lv.groups.forEach((g) => (Array.isArray(g?.nodes) ? g.nodes : []).forEach((n) => {
+      if (!n?.id || !n.title) w.push(`roadmap.json: a node in ${lv.id} / ${g.title} needs an id and a title.`);
+      else if (ids.has(n.id)) w.push(`roadmap.json: duplicate node id "${n.id}".`);
+      ids.add(n?.id);
+      if (n?.lessons != null && !(Array.isArray(n.lessons) && n.lessons.every((x) => typeof x === 'string'))) w.push(`roadmap.json: node ${n.id}: "lessons" must be a list of lesson ids.`);
+    }));
+  });
+  return w;
+}
+export function roadmapNodes(r) {
+  const out = [];
+  for (const lv of r?.levels || []) for (const g of lv.groups || []) for (const n of g.nodes || []) {
+    out.push({ id: n.id, title: n.title, lessons: n.lessons || [n.id], level: lv.id, levelTitle: lv.title || lv.id, group: g.title || '', index: out.length });
+  }
+  return out;
+}
+// Progress of one stop from its cards. Stars: 1 passed, 2 every card learned and stable for a week, 3 for a month.
+export function nodeProgress(units, cards) {
+  const cs = units.map((u) => cards[u.key]);
+  const total = cs.length, started = cs.filter(Boolean).length;
+  const learned = cs.filter((c) => c && c.state === 2);
+  const minStab = learned.length === total && total ? Math.min(...learned.map((c) => c.stability || 0)) : 0;
+  const passed = total > 0 && started === total && learned.length >= Math.ceil(PASS_SHARE * total);
+  const stars = !passed ? 0 : minStab >= 30 ? 3 : minStab >= 7 ? 2 : 1;
+  return { total, started, learned: learned.length, passed, stars };
+}
+// Status of every stop in order: 'soon' (no content yet), 'locked', 'open' or 'passed'.
+// A stop opens when the stop before it (skipping 'soon' ones) is passed, or when you unlock it yourself.
+// Once passed, a stop stays passed (badges 'node:<id>'), even if some cards lapse later.
+export function roadmapStatus(nodes, progressOf, badges = {}, unlocked = []) {
+  let gate = true, current = null;
+  const out = nodes.map((n) => {
+    const p = progressOf(n);
+    if (!p.total) return { ...n, ...p, status: 'soon' };
+    const passed = p.passed || !!badges[`node:${n.id}`];
+    const status = passed ? 'passed' : gate || unlocked.includes(n.id) ? 'open' : 'locked';
+    gate = passed;
+    const o = { ...n, ...p, passed, stars: Math.max(p.stars, passed ? 1 : 0), status };
+    if (status === 'open' && !current) current = o;
+    return o;
+  });
+  return { nodes: out, current };
+}
+export function levelSummary(status) {
+  const levels = [];
+  for (const n of status.nodes) {
+    let lv = levels.find((x) => x.id === n.level);
+    if (!lv) levels.push(lv = { id: n.level, title: n.levelTitle, stops: 0, passed: 0, soon: 0, cards: 0, learned: 0 });
+    if (n.status === 'soon') { lv.soon++; continue; }
+    lv.stops++; lv.cards += n.total; lv.learned += n.learned; if (n.status === 'passed') lv.passed++;
+  }
+  for (const lv of levels) lv.done = lv.stops > 0 && lv.soon === 0 && lv.passed === lv.stops;
+  return levels;
 }

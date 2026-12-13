@@ -115,7 +115,7 @@ export function initDialogues(ctx) {
     const now = new Date();
     st.cards[key] = ctx.getScheduler().next(st.cards[key] || createEmptyCard(now), now, rating).card;
     st.logs.push({ t: now.toISOString(), q: logQ, unit: key, rating, correct, kind: 'dialogue' });
-    if (st.logs.length > ctx.MAX_LOGS) st.logs.splice(0, st.logs.length - ctx.MAX_LOGS);
+    ctx.trimLogs(st);
     ctx.save();
   }
   function dueItems() {
