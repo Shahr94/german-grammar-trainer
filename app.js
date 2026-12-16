@@ -907,7 +907,8 @@ function renderCloze(q, body) {
     blanks.push({ inp, it });
     return h('span', { class: 'blank-wrap' }, inp, hintBtn);
   });
-  add(body, h('p', { class: 'instruction' }, instruction(q, 'Fill in the gaps.' + (blanks.some((b) => b.it.hint) ? ' Tap ? for a hint.' : ''))), h('p', { class: 'sentence' }, parts), wordBank(q, () => { hintUsed = true; }));
+  add(body, h('p', { class: 'instruction' }, instruction(q, 'Fill in the gaps.' + (blanks.some((b) => b.it.hint) ? ' Tap ? for a hint.' : ''))),
+    c.source ? h('p', { class: 'prompt', lang: 'de' }, textWithBreaks(c.source)) : null, h('p', { class: 'sentence' }, parts), wordBank(q, () => { hintUsed = true; }));
   return {
     typing: true,
     focus: () => blanks[0]?.inp.focus(),
@@ -915,7 +916,7 @@ function renderCloze(q, body) {
     check() {
       let all = true;
       const perRule = {};
-      const source = [c.base_sentence.replace(/\{\d+\}/g, ' '), c.context].join(' ');
+      const source = [c.source, c.base_sentence.replace(/\{\d+\}/g, ' '), c.context].join(' ');
       const slips = [];
       const given = blanks.map((b) => b.inp.value).join(' | ');
       for (const { inp, it } of blanks) {

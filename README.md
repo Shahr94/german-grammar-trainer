@@ -30,7 +30,10 @@ Optional fields for other correct answers: `accepted_answers` (on a cloze gap), 
 Optional fields in `content`, for any type:
 - `instruction`: replaces the default task line, for example the textbook's own instruction.
 - `context`: shown in a grey box above the task, for example the previous lines of a dialogue. ` | ` starts a new line.
+- `source` (cloze only): a sentence shown in bold above the gaps, for example the original sentence of a rewrite.
 - `word_bank`: a list of words behind a "Show word box" button. Using it counts as a hint, so the suggested rating is Hard. Works for cloze and rewrite exercises.
+
+**Keep typed answers short.** Learners should type only the words the exercise tests, usually 1–2 words per gap and at most about 4. Write a rewrite as a cloze: the original sentence goes in `source`, the rewritten sentence goes in `base_sentence` with only the changed words as gaps, and each gap gets its own `accepted_answers`. Use `micro_translation` only when the whole answer is short. Long typed answers fail on typos and on equally valid word orders, which have nothing to do with the grammar being tested.
 
 **Choice exercises** (`"type": "choice"`) are for meaning and classification tasks where typing doesn't make sense: `{ "question": "…", "options": ["…", "…"], "correct_options": ["…"] }`. Add `"multiple": true` if several options are correct, and `"shuffle": false` to keep the options in their order. Keys 1–9 pick an option.
 
