@@ -687,7 +687,7 @@ function renderFeedback(q, unit, result, overrule) {
   const xpGain = xpOfLog({ correct: result.correct, practice: session.mode === 'practice' });
   verdict.append(h('span', { class: 'xp-chip' }, `+${xpGain} XP`));
   const mine = !result.correct && overrule && result.given?.trim()
-    ? h('button', { class: 'btn tiny ghost overrule', type: 'button', title: 'Your answer is also correct German – count it as right', onclick: overrule }, 'I was right') : null;
+    ? h('button', { class: 'btn tiny overrule', type: 'button', title: 'Your answer is also correct German – count it as right', onclick: overrule }, '✓ I was right') : null;
   const common = [
     verdict,
     result.solution ? h('div', { class: 'solution' }, result.solution) : null,
