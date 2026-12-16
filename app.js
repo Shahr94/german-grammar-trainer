@@ -1,8 +1,8 @@
 // Deutsch-Trainer: Grammatik (data/lessons.json) and Wortschatz (data/vocab.json), scheduled with FSRS (ts-fsrs), synced via a private GitHub Gist.
 import { fsrs, generatorParameters, createEmptyCard, Rating } from './vendor/ts-fsrs.mjs';
 import {
-  TYPES, RULE_CARD_MIN, MAX_LOGS, matches, stripPunct, findSpan, validateLesson, usableQuestions,
-  buildUnits, sectionOf, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord, wordDiff, fromManifest,
+  TYPES, RULE_CARD_MIN, MAX_LOGS, canon, matches, stripPunct, findSpan, validateLesson, usableQuestions,
+  buildUnits, sectionOf, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord, wordDiff, gradeAnswer, ORDER_RULE, fromManifest,
   validateDialogue, trimLogs, dailyActivity, streakInfo, totalXp, BADGES, XP, xpOfLog,
   validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary, PASS_SHARE,
 } from './lib.js';
@@ -514,6 +514,7 @@ function renderSettings() {
   return h('section', { class: 'card settings' },
     panel('sync', 'Sync between devices', renderSyncSettings()),
     panel('private', 'Private lessons', renderPrivateSettings()),
+    overrides().length ? panel('overrides', `Answers you counted as right (${overrides().length})`, renderOverrides()) : null,
     panel('settings', 'Settings & backup',
       h('label', {}, 'New grammar cards per day',
         h('input', { type: 'number', min: 0, max: 200, value: store.settings.newPerDay,
@@ -535,6 +536,23 @@ function renderSettings() {
             store = defaultStore(); save({ sync: false }); makeScheduler(); rerender();
           }
         } }, 'Reset progress'))));
+}
+// Answers the learner overruled with "I was right" – candidates for accepted_answers.
+function overrides() {
+  const seen = new Map();
+  for (const l of store.logs) if (l.override && l.given) seen.set(`${l.q}|${canon(l.given)}`, { q: l.q, given: l.given, t: l.t });
+  return [...seen.values()].reverse();
+}
+function renderOverrides() {
+  const list = overrides();
+  const text = list.map((o) => `${o.q}\t${o.given}`).join('\n');
+  const msg = h('span', { class: 'muted small' });
+  return h('div', {},
+    h('p', { class: 'muted small' }, 'You pressed “I was right” on these. Send the list to whoever maintains the lessons, so correct ones become accepted answers.'),
+    h('ul', { class: 'small overrides' }, list.slice(0, 50).map((o) => h('li', {}, h('code', {}, o.q), ' ', h('span', { lang: 'de' }, o.given)))),
+    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => {
+      try { await navigator.clipboard.writeText(text); msg.textContent = 'Copied.'; } catch { msg.textContent = 'Copy failed – select the list and copy it.'; }
+    } }, 'Copy list'), msg));
 }
 function panel(id, title, ...content) {
   return h('details', { open: openPanels.has(id), ontoggle: (e) => { e.target.open ? openPanels.add(id) : openPanels.delete(id); } },
@@ -628,8 +646,21 @@ function renderQuestion(q, unit) {
     current.phase = session.mode === 'practice' ? 'next' : 'rate';
     checkBtn.remove();
     keys?.remove();
-    put(feedback, renderFeedback(q, unit, result));
+    showFeedback();
+  }
+  function showFeedback() {
+    put(feedback, renderFeedback(q, unit, current.result, ex.typing ? overrule : null));
     feedback.querySelector('.rate.suggested, .next-btn')?.focus();
+  }
+  // "I was right": the learner overrules the checker (a valid alternative it doesn't know).
+  function overrule() {
+    if (current.phase !== 'rate' && current.phase !== 'next') return;
+    const r = current.result;
+    const perRule = Object.fromEntries(Object.keys(r.perRule || {}).map((k) => [k, true]));
+    current.result = { ...r, correct: true, overridden: true, perRule };
+    body.querySelectorAll('input.bad').forEach((el) => { el.classList.remove('bad'); el.classList.add('ok'); });
+    body.querySelectorAll('.fix').forEach((el) => el.remove());
+    showFeedback();
   }
   current.doCheck = doCheck;
   current.pick = ex.pick;
@@ -648,15 +679,19 @@ function renderQuestion(q, unit) {
   ex.focus?.();
 }
 
-function renderFeedback(q, unit, result) {
-  const verdict = result.correct
-    ? h('div', { class: `verdict ${result.hintUsed ? 'near' : 'ok'}` }, '✓ Correct', result.hintUsed ? ' (with hint)' : '')
+function renderFeedback(q, unit, result, overrule) {
+  const verdict = result.overridden ? h('div', { class: 'verdict ok' }, '✓ Counted as right (your call)')
+    : result.near ? h('div', { class: 'verdict near' }, '✓ Grammar right – small slip', result.hintUsed ? ' (with hint)' : '')
+    : result.correct ? h('div', { class: `verdict ${result.hintUsed ? 'near' : 'ok'}` }, '✓ Correct', result.hintUsed ? ' (with hint)' : '')
     : h('div', { class: 'verdict bad' }, '✗ Not quite');
   const xpGain = xpOfLog({ correct: result.correct, practice: session.mode === 'practice' });
   verdict.append(h('span', { class: 'xp-chip' }, `+${xpGain} XP`));
+  const mine = !result.correct && overrule && result.given?.trim()
+    ? h('button', { class: 'btn tiny ghost overrule', type: 'button', title: 'Your answer is also correct German – count it as right', onclick: overrule }, 'I was right') : null;
   const common = [
     verdict,
     result.solution ? h('div', { class: 'solution' }, result.solution) : null,
+    mine,
     q.content?.translation ? h('p', { class: 'translation' }, textWithBreaks(q.content.translation)) : null,
     q.explanation_markdown ? h('div', { class: 'explanation', html: md(q.explanation_markdown) }) : null,
   ];
@@ -664,7 +699,7 @@ function renderFeedback(q, unit, result) {
     return h('div', { class: 'feedback' }, common,
       h('button', { class: 'btn primary next-btn', onclick: () => finishPractice(q, result) }, session.queue.length ? 'Next' : 'Finish'));
   }
-  const suggested = !result.correct ? Rating.Again : result.hintUsed ? Rating.Hard : Rating.Good;
+  const suggested = !result.correct ? Rating.Again : (result.hintUsed || result.near) ? Rating.Hard : Rating.Good;
   current.suggested = suggested;
   const now = new Date();
   const preview = scheduler.repeat(startingCard(unit, now), now);
@@ -691,7 +726,7 @@ function startingCard(unit, now) {
 function logResult(q, unit, rating, result, practice) {
   const now = new Date();
   store.lastShown[q.key] = now.getTime();
-  const log = { t: now.toISOString(), q: q.key, unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(q.section === 'vocab' ? { kind: 'vocab' } : {}), ...(practice ? { practice: true } : {}) };
+  const log = { t: now.toISOString(), q: q.key, unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(result.near ? { near: true } : {}), ...(result.overridden ? { override: true, given: String(result.given).slice(0, 300) } : {}), ...(q.section === 'vocab' ? { kind: 'vocab' } : {}), ...(practice ? { practice: true } : {}) };
   store.logs.push(log);
   trimLogs(store);
   session.xp += xpOfLog(log);
@@ -795,6 +830,7 @@ function renderWord(q, body) {
         correct: r.correct,
         hintUsed: shown > 0,
         perRule: {},
+        given: gaveUp ? '' : inp.value,
         solution: h('div', { class: 'word-card' },
           note ? h('p', { class: 'sync-error' }, note) : null,
           h('div', { class: 'word-main' }, h('mark', {}, w.german), ' ', speak(w.german.replace(/\([^)]*\)/g, ''))),
@@ -879,20 +915,43 @@ function renderCloze(q, body) {
     check() {
       let all = true;
       const perRule = {};
+      const source = [c.base_sentence.replace(/\{\d+\}/g, ' '), c.context].join(' ');
+      const slips = [];
+      const given = blanks.map((b) => b.inp.value).join(' | ');
       for (const { inp, it } of blanks) {
-        const ok = matches(inp.value, [it.correct_answer, ...(it.accepted_answers || [])]);
+        // Long gaps (a rewritten clause) forgive small slips in copied words; short gaps are what's tested.
+        const g = gradeAnswer(inp.value, [it.correct_answer, ...(it.accepted_answers || [])], { source, strictOrder: strictOrder(q, it.rule_trigger), allowTranslation: false });
+        const ok = g.verdict !== 'wrong';
+        if (g.verdict === 'near') slips.push(g);
         all = all && ok;
         if (it.rule_trigger) perRule[it.rule_trigger] = (perRule[it.rule_trigger] ?? true) && ok;
         inp.disabled = true;
-        inp.classList.add(ok ? 'ok' : 'bad');
+        inp.classList.add(g.verdict === 'correct' ? 'ok' : ok ? 'near' : 'bad');
         if (!inp.value) inp.value = '—';
         if (!ok) inp.parentElement.after(h('span', { class: 'fix' }, it.correct_answer));
       }
       // Gaps carry their own rule; target_rules no gap tests are context, not scored.
       if (!Object.keys(perRule).length) Object.assign(perRule, allRules(q, all));
-      return { correct: all, hintUsed, perRule };
+      const near = all && slips.length > 0;
+      return { correct: all, near, hintUsed, perRule, given, solution: near ? h('div', {}, slips.map(slipView)) : null };
     },
   };
+}
+
+// Word order is graded strictly for word-order rules, or when the exercise asks for it.
+function strictOrder(q, rule) {
+  return !!q.content?.strict_order || [rule, ...(q.target_rules || [])].some((r) => r && ORDER_RULE.test(r));
+}
+// The accepted answer with the slipped words highlighted, and what was typed instead.
+function slipView(g) {
+  const shown = g.answer.trim().split(/\s+/).filter((w) => canon(w) !== '');
+  const bad = new Map();
+  for (const s of g.slips) { bad.set(s.i, s); if (s.kind === 'order') bad.set(s.i + 1, s); }
+  const canonWords = canon(g.answer).split(' ').filter(Boolean);
+  const words = shown.length === canonWords.length ? shown : canonWords;
+  return h('div', { class: 'slips', lang: 'de' },
+    h('div', {}, h('span', { class: 'muted' }, 'Answer: '), words.flatMap((w, k) => [k ? ' ' : '', bad.has(k) ? h('ins', {}, w) : w])),
+    h('div', { class: 'muted small' }, g.slips.map((s) => (s.kind === 'order' ? `order: “${s.given}” → “${s.expected}”` : `typo: “${s.given}” → “${s.expected}”`)).join(' · ')));
 }
 
 function renderTranslation(q, body) {
@@ -912,9 +971,13 @@ function renderTranslation(q, body) {
     ready: () => true,
     check() {
       const answers = [c.correct_translation, ...(c.accepted_translations || [])];
-      const ok = matches(inp.value, answers);
+      const g = gradeAnswer(inp.value, answers, { source: [c.native_prompt, before, after, c.context].join(' '), strictOrder: strictOrder(q) });
+      const ok = g.verdict !== 'wrong';
       inp.disabled = true;
-      inp.classList.add(ok ? 'ok' : 'bad');
+      inp.classList.add(g.verdict === 'correct' ? 'ok' : g.verdict === 'near' ? 'near' : 'bad');
+      if (g.verdict === 'near') {
+        return { correct: true, near: true, hintUsed, given: inp.value, perRule: allRules(q, true), solution: slipView(g) };
+      }
       // A wrong answer of several words: show which words differ from the closest accepted answer.
       const d = !ok && inp.value.trim().split(/\s+/).length > 1 ? wordDiff(inp.value, answers) : null;
       const sameWords = d ? d.ops.filter((o) => o.op === 'same').length : 0;
@@ -925,6 +988,7 @@ function renderTranslation(q, body) {
       return {
         correct: ok,
         hintUsed,
+        given: inp.value,
         solution: diff || h('div', {}, h('span', { class: 'muted' }, ok ? 'Model answer: ' : 'Answer: '), before, h('mark', {}, c.correct_translation), after),
         perRule: allRules(q, ok),
       };

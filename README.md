@@ -98,6 +98,17 @@ node tools/check-content.mjs ../german-trainer-private
 
 - **Cards:** a rule that is the first `target_rule` of 5 or more exercises gets one shared FSRS card. Each review shows a different sentence for it, the least recently seen one. Smaller rules get one card per exercise. A lesson with `"cards": "exercise"` in its `lessons.json` line gives every exercise its own card, whatever its rule; the textbook lessons use this. If added lessons push a rule over 5, its new shared card starts from that rule's existing progress.
 - **Checking:** capitalisation, punctuation, hyphens, spacing and ß/ss are ignored. Letters are not, because umlauts and endings are grammar (*lässt*/*lasst*).
+- **Nearly right:** in rewrites and in cloze gaps of three or more words, small slips in words *copied from the source sentence* still count. Each one is highlighted and the suggested rating drops to Hard. Allowed:
+  - one typo per word, at most 2 per answer: a swapped letter pair, a missing or extra letter, a wrong consonant, or *ae/oe/ue* for *ä/ö/ü*;
+  - two neighbouring words swapped, but only a pair taken unchanged from the source.
+
+  Never forgiven:
+  - words the learner had to form (words not in the source);
+  - endings (the last two letters), vowels (*ei/ie*, *u/ü*) and missing or extra words;
+  - word order in exercises whose rule id matches `stellung|satzbau|mittelfeld|position|reihenfolge|wortfolge`, or that set `"strict_order": true` in `content`.
+
+  If an answer has mostly new words (a translation), typos are still forgiven but word order is not. The code is `gradeAnswer` in `lib.js`.
+- **I was right:** after a typed answer is marked wrong, the learner can overrule the check. The answer is logged and listed under Settings → *Answers you counted as right* (with Copy list), so valid alternatives can be added to `accepted_answers`.
 - **Rating:** the app suggests Again if the answer is wrong, Hard if you used a hint, and Good otherwise. You can override it. Keys 1–4 pick a rating; Enter accepts the suggestion.
 - **Practise:** the Practise button on each rule runs through all of that rule's exercises without changing the schedule.
 - **Lessons and decks:** you can switch whole lessons or decks off on their section page.

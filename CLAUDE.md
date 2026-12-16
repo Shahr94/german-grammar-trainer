@@ -1,7 +1,7 @@
 # Notes for Claude Code
 
 - Owner's standing instruction: **always fix problems you encounter** (code or content), then report what you fixed.
-- Answer checking: spelling and punctuation must not matter. Ignore case, punctuation, hyphens, spacing and ß/ss. Do not ignore letters, since umlauts and endings are the grammar being tested.
+- Answer checking: spelling and punctuation must not matter. Ignore case, punctuation, hyphens, spacing and ß/ss. Do not ignore letters, since umlauts and endings are the grammar being tested. Small slips in words copied from the source sentence count as "nearly right" (`gradeAnswer` in lib.js, see README); keep that rule conservative. When the owner sends a list of "I was right" answers, add the valid ones as accepted answers.
 - The owner keeps adding lessons as JSON in the existing format. When given a new one:
   1. Save it as `data/lessons/<name>.json` and register it in `data/lessons.json`.
   2. Add labels for new rule ids to `data/rules.json`.

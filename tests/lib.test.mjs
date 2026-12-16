@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matches, findSpan, buildUnits, mergeStores, normalizeStore, defaultStore, validateLesson, usableQuestions, wordDiff, fromManifest, validateDialogue, dialogueLines, firstLetters, halfHidden,
-  trimLogs, dailyActivity, streakInfo, totalXp, XP, localDay, validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary } from '../lib.js';
+  trimLogs, dailyActivity, streakInfo, totalXp, XP, localDay, validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary, gradeAnswer, isTypo } from '../lib.js';
 
 test('answers ignore case, punctuation, hyphens and ß/ss', () => {
   assert.ok(matches('ist', ['Ist']));
@@ -227,4 +227,25 @@ test('roadmap: stops open one after another; empty ones are skipped', () => {
   assert.equal(roadmapStatus(nodes, prog(all(40))).nodes[0].stars, 3);
   const lv = levelSummary(roadmapStatus(nodes, prog({ ...all(40), b1: learned(), c1: learned() })));
   assert.deepEqual(lv.map((l) => [l.id, l.stops, l.passed, l.soon, l.done]), [['B2', 3, 3, 1, false], ['C1', 1, 0, 0, false]]);
+});
+
+test('grading: small slips in copied words are "near", the tested words stay strict', () => {
+  const source = 'Er sagte: „Ich habe gestern keine Zeit gehabt.“';
+  const ans = ['Er sagte, er habe gestern keine Zeit gehabt.'];
+  const g = (i, o) => gradeAnswer(i, ans, { source, ...o }).verdict;
+  assert.equal(g('er sagte er habe gestern keine zeit gehabt'), 'correct');
+  assert.equal(g('Er sagte, er habe gestren keine Zeit gehbat'), 'near'); // typos in copied words
+  assert.equal(g('Er sagte, er habe keine gestern Zeit gehabt'), 'near'); // copied pair swapped
+  assert.equal(g('Er sagte, er habe keine gestern Zeit gehabt', { strictOrder: true }), 'wrong');
+  assert.equal(g('Er sagte, habe er gestern keine Zeit gehabt'), 'wrong'); // verb position
+  assert.equal(g('Er sagte, er hat gestern keine Zeit gehabt'), 'wrong'); // the tested form
+  assert.equal(g('Er sagte, er habe gestern keinen Zeit gehabt'), 'wrong'); // ending
+  assert.equal(g('Er sagte, er habe gestern keine Zeit'), 'wrong'); // missing word
+  const r = gradeAnswer('Er sagte, er habe gestern keine Zeit gehbat', ans, { source });
+  assert.deepEqual(r.slips, [{ i: 7, given: 'gehbat', expected: 'gehabt', kind: 'typo' }]);
+});
+
+test('grading: what counts as a typo', () => {
+  for (const [a, b] of [['wuerde', 'würde'], ['gehbat', 'gehabt'], ['vertsehen', 'verstehen'], ['geschriben', 'geschrieben'], ['entscheidnug', 'entscheidung']]) assert.ok(isTypo(a, b), `${a} ~ ${b}`);
+  for (const [a, b] of [['wurde', 'würde'], ['grossen', 'grossem'], ['gebaut', 'gebaute'], ['blieben', 'bleiben'], ['machst', 'macht'], ['sprach', 'sprich'], ['hauss', 'haus']]) assert.ok(!isTypo(a, b), `${a} !~ ${b}`);
 });

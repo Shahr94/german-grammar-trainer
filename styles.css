@@ -93,6 +93,7 @@ h2 { font-size: 18px; margin: 0 0 12px; }
 .blank:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .blank::placeholder { color: var(--warn); font-size: 14px; }
 .blank.ok { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
+.blank.near { border-color: var(--hard); color: var(--hard); }
 .blank.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); text-decoration: line-through; }
 .fix { color: var(--ok); font-weight: 600; margin: 0 4px; font-size: 17px; }
 .hint-btn { border: 1px solid var(--border); background: var(--surface); border-radius: 99px; width: 22px; height: 22px;
@@ -201,6 +202,9 @@ a { color: var(--accent); }
 .word-bank { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .chip.static { cursor: default; font-size: 15px; padding: 4px 10px; }
 .diff { line-height: 1.8; }
+.slips { line-height: 1.8; }
+.slips ins { color: var(--hard); text-decoration: underline wavy; text-underline-offset: 3px; font-weight: 600; }
+.overrule { margin: 6px 0 2px; }
 .diff del { color: var(--bad); background: var(--bad-bg); text-decoration: line-through; border-radius: 4px; padding: 0 2px; }
 .diff ins { color: var(--ok); background: var(--ok-bg); text-decoration: none; font-weight: 600; border-radius: 4px; padding: 0 2px; }
 .question { font-size: 19px; line-height: 1.5; margin: 8px 0 12px; }
@@ -248,7 +252,7 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .p-streak.lit b { color: var(--streak); }
 .p-level:hover { outline: 1px solid var(--accent); }
 @media (max-width: 560px) { .player { grid-template-columns: 1fr 1fr; } }
-.xp-chip { margin-left: 10px; font-size: 13px; font-weight: 700; color: var(--gold); background: var(--gold-bg); padding: 2px 8px; border-radius: 99px; }
+.xp-chip { margin-left: 10px; font-size: 13px; font-weight: 700; color: var(--gold); background: var(--gold-bg); padding: 2px 8px; border-radius: 99px; white-space: nowrap; display: inline-block; }
 .summary { margin: 8px 0 16px; }
 .earned { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 6px; }
 .earned li { background: var(--gold-bg); border-radius: 8px; padding: 8px 10px; }

@@ -63,6 +63,77 @@ export function wordDiff(input, answers) {
   return best ? { ops: best.ops, answer: best.answer } : { ops: [], answer: '' };
 }
 
+// ---------- "nearly right": small slips outside what the exercise tests ----------
+// A word the answer shares with the source sentence was only copied, so a typo in it isn't grammar.
+// Words that are new in the answer (the ones the learner had to form) must match exactly.
+const VOWEL = /[aeiouyäöü]/;
+const umlautSpelling = (w) => w.replace(/ae/g, 'ä').replace(/oe/g, 'ö').replace(/ue/g, 'ü');
+// One slip of the keyboard in a longer word: two neighbouring letters swapped (not two vowels, so
+// ei/ie stays strict, and not the final two letters), a letter missing or added (not ä/ö/ü), or one
+// consonant for another. The last two letters (the ending) and the vowels (Ablaut, umlaut) are
+// otherwise never forgiven. ae/oe/ue typed for ä/ö/ü counts as a slip too.
+export function isTypo(given, expected) {
+  if (given === expected) return false;
+  if (umlautSpelling(given) === expected) return true;
+  if (expected.length < 5 || Math.abs(given.length - expected.length) > 1) return false;
+  let i = 0;
+  while (i < given.length && i < expected.length && given[i] === expected[i]) i++;
+  if (given.length === expected.length && given[i] === expected[i + 1] && given[i + 1] === expected[i]
+    && given.slice(i + 2) === expected.slice(i + 2)) {
+    return i <= expected.length - 3 && !(VOWEL.test(given[i]) && VOWEL.test(given[i + 1]));
+  }
+  if (given.slice(-2) !== expected.slice(-2)) return false;
+  if (given.length === expected.length) {
+    return given.slice(i + 1) === expected.slice(i + 1) && !VOWEL.test(given[i]) && !VOWEL.test(expected[i]);
+  }
+  const [long, short] = given.length > expected.length ? [given, expected] : [expected, given];
+  return long.slice(i + 1) === short.slice(i) && !/[äöü]/.test(long[i]);
+}
+// Rules about word order keep the order strict (also content.strict_order: true).
+export const ORDER_RULE = /stellung|satzbau|mittelfeld|position|reihenfolge|wortfolge/;
+// verdict: 'correct' | 'near' | 'wrong'. For 'near', slips lists { i, given, expected, kind: 'typo'|'order' }
+// with i the word index in answer (the accepted answer it was compared with).
+export function gradeAnswer(input, answers, { source = '', strictOrder = false, allowTranslation = true } = {}) {
+  answers = answers.filter(Boolean);
+  if (matches(input, answers)) return { verdict: 'correct' };
+  const words = (s) => canon(s).split(' ').filter(Boolean);
+  const a = words(input);
+  const srcWords = words(source);
+  const src = new Set(srcWords);
+  const srcPairs = new Set(srcWords.slice(1).map((w, k) => `${srcWords[k]} ${w}`));
+  let best = null;
+  for (const ans of answers) {
+    const b = words(ans);
+    if (b.length !== a.length || b.length < 3) continue;
+    // Mostly new words: a translation, not a rewrite. Then nothing is "copied"; typos are still
+    // forgiven (the typo rule protects endings and vowels), but the word order is not.
+    const translation = b.filter((w) => src.has(w)).length < 0.3 * b.length;
+    if (translation && !allowTranslation) continue;
+    const focus = b.map((w) => !translation && !src.has(w));
+    const maxTypos = Math.min(2, Math.ceil(b.length / 4));
+    const tries = [[a, null]];
+    if (!translation && !strictOrder && b.length >= 4) {
+      for (let k = 0; k + 1 < a.length; k++) {
+        // Only a pair copied as it stands from the source: moving a changed or verb word is grammar.
+        if (a[k] === a[k + 1] || focus[k] || focus[k + 1] || !srcPairs.has(`${a[k + 1]} ${a[k]}`)) continue;
+        const p = a.slice(); [p[k], p[k + 1]] = [p[k + 1], p[k]];
+        tries.push([p, k]);
+      }
+    }
+    for (const [p, k] of tries) {
+      const slips = k === null ? [] : [{ i: k, given: `${a[k]} ${a[k + 1]}`, expected: `${b[k]} ${b[k + 1]}`, kind: 'order' }];
+      let ok = true, typos = 0;
+      for (let i = 0; i < b.length && ok; i++) {
+        if (p[i] === b[i]) continue;
+        if ((!focus[i] || umlautSpelling(p[i]) === b[i]) && isTypo(p[i], b[i]) && ++typos <= maxTypos) slips.push({ i, given: p[i], expected: b[i], kind: 'typo' });
+        else ok = false;
+      }
+      if (ok && slips.length && (!best || slips.length < best.slips.length)) best = { verdict: 'near', slips, answer: ans };
+    }
+  }
+  return best || { verdict: 'wrong' };
+}
+
 /* ---------- content ---------- */
 export function validateLesson(list, lessonId) {
   const w = [];
