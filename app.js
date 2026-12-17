@@ -903,13 +903,15 @@ function renderCloze(q, body) {
     if (!it) return textWithBreaks(p);
     const inp = textInput({ 'aria-label': `Gap ${p}` });
     const fit = autoGrow(inp);
-    const hintBtn = it.hint ? h('button', { class: 'hint-btn', type: 'button', title: 'Show hint', onclick: () => {
+    const hintBtn = it.hint ? h('button', { class: 'hint-btn', type: 'button', tabindex: '-1', title: 'Show hint', onclick: () => {
       inp.placeholder = it.hint; fit(); hintUsed = true; hintBtn.disabled = true; inp.focus();
     } }, '?') : null;
+    // The hint button is skipped by Tab (Tab goes gap to gap); typing ? in the gap shows the hint instead.
+    if (hintBtn) inp.addEventListener('keydown', (e) => { if (e.key === '?') { e.preventDefault(); if (!hintBtn.disabled) hintBtn.click(); } });
     blanks.push({ inp, it });
     return h('span', { class: 'blank-wrap' }, inp, hintBtn);
   });
-  add(body, h('p', { class: 'instruction' }, instruction(q, 'Fill in the gaps.' + (blanks.some((b) => b.it.hint) ? ' Tap ? for a hint.' : ''))),
+  add(body, h('p', { class: 'instruction' }, instruction(q, 'Fill in the gaps.' + (blanks.some((b) => b.it.hint) ? ' Tap ? (or type ? in a gap) for a hint.' : ''))),
     c.source ? h('p', { class: 'prompt', lang: 'de' }, textWithBreaks(c.source)) : null, h('p', { class: 'sentence' }, parts), wordBank(q, () => { hintUsed = true; }));
   return {
     typing: true,
