@@ -249,3 +249,14 @@ test('grading: what counts as a typo', () => {
   for (const [a, b] of [['wuerde', 'würde'], ['gehbat', 'gehabt'], ['vertsehen', 'verstehen'], ['geschriben', 'geschrieben'], ['entscheidnug', 'entscheidung']]) assert.ok(isTypo(a, b), `${a} ~ ${b}`);
   for (const [a, b] of [['wurde', 'würde'], ['grossen', 'grossem'], ['gebaut', 'gebaute'], ['blieben', 'bleiben'], ['machst', 'macht'], ['sprach', 'sprich'], ['hauss', 'haus']]) assert.ok(!isTypo(a, b), `${a} !~ ${b}`);
 });
+
+test('roadmap: levels with "section": "wortschatz" form their own path', () => {
+  const r = { levels: [
+    { id: 'B2', groups: [{ title: 'Verben', nodes: [{ id: 'g1', title: 'G1' }] }] },
+    { id: 'W-B2', title: 'B2', section: 'wortschatz', groups: [{ title: 'A', nodes: [{ id: 'w1', title: 'W1' }, { id: 'w2', title: 'W2' }] }] }] };
+  assert.deepEqual(validateRoadmap(r), []);
+  assert.deepEqual(roadmapNodes(r).map((n) => n.id), ['g1']);
+  assert.deepEqual(roadmapNodes(r, 'wortschatz').map((n) => [n.id, n.index, n.levelTitle]), [['w1', 0, 'B2'], ['w2', 1, 'B2']]);
+  assert.equal(validateRoadmap({ levels: [{ id: 'B2', groups: [] }, { id: 'B2', section: 'wortschatz', groups: [] }] }).length, 1);
+  assert.equal(validateRoadmap({ levels: [{ id: 'X', section: 'vocab', groups: [] }] }).length, 1);
+});

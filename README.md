@@ -119,7 +119,7 @@ node tools/check-content.mjs ../german-trainer-private
 
 ## Roadmap and progress
 
-The Grammatik page can show a **roadmap**: levels (B2 → C1 → C2), split into groups, each made of stops. Define it in `roadmap.json` next to `lessons.json`. A private `roadmap.json` replaces the public one.
+The Grammatik page (and the Wortschatz page) can show a **roadmap**: levels (B2 → C1 → C2), split into groups, each made of stops. Define it in `roadmap.json` next to `lessons.json`. A private `roadmap.json` replaces the public one.
 
 ```json
 { "levels": [
@@ -130,6 +130,7 @@ The Grammatik page can show a **roadmap**: levels (B2 → C1 → C2), split into
     ] } ] } ] }
 ```
 
+- **Wortschatz path:** a level with `"section": "wortschatz"` belongs to the Wortschatz page instead, with its own path, current stop and new-card order. Its stops point to vocabulary exercise lessons. Level ids must differ from the grammar ones (for example `"id": "W-B2", "title": "B2"`). Word decks are extras on that path.
 - A stop's `lessons` default to `[id]`. You can list stops whose lessons don't exist yet: they show as *coming soon* and don't block the path. When a lesson with that id is added, the stop fills in by itself.
 - **Unlocking:** new grammar cards come only from open stops, in roadmap order. A stop is **passed** when every card has been started and 80% are learned (FSRS review state). Then the next stop opens. You can unlock a stop early, and practise any open stop at any time. A passed stop stays passed even if cards lapse later.
 - **Extras:** grammar lessons that are not on the roadmap (exam practice, for example) get every third new card. Switch them off on the Grammatik page if you want only the roadmap.

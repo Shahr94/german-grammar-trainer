@@ -36,9 +36,10 @@ let dlg = null;        // dialogue trainer (dialogue.js)
 const sectionOfKey = new Map(); // question/word key → 'grammar' | 'vocab'
 let ruleLabels = {};
 let roadmap = null;    // roadmap.json (the private one wins over the public one)
-let roadNodes = [];    // its stops in order (lib.roadmapNodes)
-const unitsByLesson = new Map(); // grammar lesson id → its scheduling units
-let roadCache = null;  // roadmapStatus(), cleared on every save
+const roadNodes = { grammar: [], vocab: [] }; // each section's stops in order (lib.roadmapNodes)
+const ROAD_SEC = { grammar: 'grammatik', vocab: 'wortschatz' };
+const unitsByLesson = new Map(); // lesson id → its scheduling units (grammar and vocabulary exercises)
+let roadCache = {};    // section id → roadmapStatus(), cleared on every save
 let booted = false;
 let store;
 let scheduler;
@@ -83,7 +84,7 @@ function loadStore() {
   try { return normalizeStore(JSON.parse(localStorage.getItem(STORE_KEY))); } catch { return defaultStore(); }
 }
 function save({ sync = true } = {}) {
-  roadCache = null;
+  roadCache = {};
   checkAchievements();
   try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { console.warn('Could not save progress', e); }
   if (sync) scheduleSync();
@@ -121,19 +122,19 @@ const newLeft = (sec) => Math.max(0, Number(sec.limit()) - newToday(sec));
 const lessonOfUnit = (u) => u.questions[0].lesson;
 function unseenUnits(sec) {
   const all = activeUnits(sec).filter((u) => !cardOf(u));
-  if (sec.id !== 'grammar' || !roadNodes.length) return all;
+  if (!roadNodes[sec.id]?.length) return all;
   const rank = new Map();
-  for (const n of roadState().nodes) for (const id of n.lessons) rank.set(id, n.status === 'open' || n.status === 'passed' ? n.index : null);
+  for (const n of roadState(sec.id).nodes) for (const id of n.lessons) rank.set(id, n.status === 'open' || n.status === 'passed' ? n.index : null);
   const road = all.filter((u) => rank.get(lessonOfUnit(u)) != null).sort((a, b) => rank.get(lessonOfUnit(a)) - rank.get(lessonOfUnit(b)) || a.order - b.order);
   const extra = all.filter((u) => !rank.has(lessonOfUnit(u)));
   return newToday(sec) % 3 === 2 || !road.length ? [...extra, ...road] : [...road, ...extra];
 }
-function roadState() {
-  if (!roadCache) {
-    roadCache = roadmapStatus(roadNodes, (n) => nodeProgress(n.lessons.flatMap((id) => unitsByLesson.get(id) || []), store.cards),
+function roadState(sid = 'grammar') {
+  if (!roadCache[sid]) {
+    roadCache[sid] = roadmapStatus(roadNodes[sid], (n) => nodeProgress(n.lessons.flatMap((id) => unitsByLesson.get(id) || []), store.cards),
       store.badges, store.settings.unlocked || []);
   }
-  return roadCache;
+  return roadCache[sid];
 }
 const dueUnits = (sec, now = Date.now()) => activeUnits(sec).filter((u) => cardOf(u) && dueTime(u) <= now).sort((a, b) => dueTime(a) - dueTime(b));
 
@@ -228,7 +229,7 @@ function sectionTile(sec) {
     h('span', { class: `tile-count${todo ? ' has' : ''}` },
       !st.total ? `No ${sec.item}s yet` : todo ? `${st.due} due · ${st.fresh} new` : 'All done for now'),
     h('span', { class: 'muted small' }, st.total ? `${st.started}/${st.total} cards started` : ''),
-    sec.id === 'grammar' && roadNodes.length && roadState().current ? h('span', { class: 'muted small' }, `▶ ${roadState().current.title}`) : null);
+    roadNodes[sec.id]?.length && roadState(sec.id).current ? h('span', { class: 'muted small' }, `▶ ${roadState(sec.id).current.title}`) : null);
 }
 
 function dialogueTile() {
@@ -246,7 +247,7 @@ const fmtNum = (n) => n.toLocaleString('en-US');
 const bar = (share, cls = '') => h('div', { class: `bar ${cls}` }, h('i', { style: `width:${Math.round(Math.min(1, Math.max(0, share)) * 100)}%` }));
 // The level you are working on: the level of the current roadmap stop (or the last one when all are passed).
 function levelNow() {
-  if (!roadNodes.length) return null;
+  if (!roadNodes.grammar.length) return null;
   const st = roadState();
   const levels = levelSummary(st).filter((l) => l.stops);
   if (!levels.length) return null;
@@ -288,17 +289,18 @@ function checkAchievements() {
     const now = new Date().toISOString();
     const got = [];
     const grant = (id, icon, title, sub) => { if (store.badges[id]) return; store.badges[id] = now; got.push({ icon, title, sub }); };
-    if (roadNodes.length) {
-      roadCache = null;
-      for (const n of roadState().nodes) {
+    for (const sid of Object.keys(roadNodes)) {
+      if (!roadNodes[sid].length) continue;
+      roadCache = {};
+      for (const n of roadState(sid).nodes) {
         if (n.status === 'passed' && !store.badges[`node:${n.id}`]) {
           grant(`node:${n.id}`, '🚩', `Stop passed: ${n.title}`, `+${XP.node} XP`);
-          roadCache = null; // the next stop may open now
-          const next = roadState().nodes.slice(n.index + 1).find((x) => x.status !== 'soon');
-          if (next?.status === 'open' && !next.started) got.push({ icon: '🔓', title: `Unlocked: ${next.title}`, sub: `${next.level} · ${next.group}` });
+          roadCache = {}; // the next stop may open now
+          const next = roadState(sid).nodes.slice(n.index + 1).find((x) => x.status !== 'soon');
+          if (next?.status === 'open' && !next.started) got.push({ icon: '🔓', title: `Unlocked: ${next.title}`, sub: `${next.levelTitle} · ${next.group}` });
         }
       }
-      for (const lv of levelSummary(roadState())) if (lv.done) grant(`level:${lv.id}`, '🏆', `Level ${lv.id} complete!`, `+${XP.level} XP`);
+      for (const lv of levelSummary(roadState(sid))) if (lv.done) grant(`level:${lv.id}`, '🏆', `${SECTIONS[sid].title} ${lv.title} complete!`, `+${XP.level} XP`);
     }
     const act = dailyActivity(store);
     const days = Object.values(act);
@@ -313,7 +315,7 @@ function checkAchievements() {
     for (const b of BADGES) if (b.test(c)) grant(b.id, b.icon, b.title, b.desc);
     if (goalMetBefore === false && c.streak.todayMet) got.push({ icon: '🎯', title: 'Daily goal reached!', sub: `🔥 ${c.streak.current}-day streak` });
     goalMetBefore = c.streak.todayMet;
-    if (got.length) { roadCache = null; session?.earned?.push(...got); showToasts(got); }
+    if (got.length) { roadCache = {}; session?.earned?.push(...got); showToasts(got); }
   } finally { checking = false; }
 }
 function showToasts(list) {
@@ -330,13 +332,13 @@ function showToasts(list) {
 /* ---------- roadmap ---------- */
 const STATUS_ICON = { passed: '✓', open: '▶', locked: '🔒', soon: '⏳' };
 const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
-function startNodePractice(n) {
-  const qs = questions.filter((q) => n.lessons.includes(q.lesson) && q.section === 'grammar');
-  beginSession({ sec: SECTIONS.grammar, mode: 'practice', title: n.title, queue: shuffled(qs), total: qs.length });
+function startNodePractice(sec, n) {
+  const qs = questions.filter((q) => n.lessons.includes(q.lesson) && q.section === sec.id);
+  beginSession({ sec, mode: 'practice', title: n.title, queue: shuffled(qs), total: qs.length });
 }
-function renderRoadmap() {
-  if (!roadNodes.length) return null;
-  const st = roadState();
+function renderRoadmap(sec) {
+  if (!roadNodes[sec.id]?.length) return null;
+  const st = roadState(sec.id);
   const levels = levelSummary(st);
   const cur = st.current;
   const nodeRow = (n) => h('li', { class: `node ${n.status}${n === cur ? ' current' : ''}` },
@@ -346,7 +348,7 @@ function renderRoadmap() {
     h('span', { class: 'n-meta muted small' },
       n.status === 'passed' ? h('span', { class: 'stars', title: '★ passed · ★★ all learned and stable for a week · ★★★ stable for a month' }, starText(n.stars))
         : n.total ? `${n.learned}/${n.total} learned` : ''),
-    n.status === 'open' || n.status === 'passed' ? h('button', { class: 'btn tiny', onclick: () => startNodePractice(n) }, 'Practise')
+    n.status === 'open' || n.status === 'passed' ? h('button', { class: 'btn tiny', onclick: () => startNodePractice(sec, n) }, 'Practise')
       : n.status === 'locked' ? h('button', { class: 'btn tiny ghost', onclick: () => {
         if (!confirm(`Unlock “${n.title}” now? New cards will then also come from this stop.`)) return;
         changeSettings({ unlocked: [...(store.settings.unlocked || []), n.id] }); rerender();
@@ -358,13 +360,13 @@ function renderRoadmap() {
       h('div', { class: 'p-row' }, h('b', {}, `${lv.done ? '🏆 ' : ''}${lv.title}`), h('span', { class: 'muted small' }, `${lv.passed}/${lv.stops + lv.soon} stops`)),
       bar(lv.passed / (lv.stops + lv.soon || 1), lv.done ? 'done' : '')))),
     cur ? h('div', { class: 'now-box' },
-      h('div', {}, h('span', { class: 'muted small' }, `Current stop · ${cur.level} · ${cur.group}`), h('b', {}, cur.title),
+      h('div', {}, h('span', { class: 'muted small' }, `Current stop · ${cur.levelTitle} · ${cur.group}`), h('b', {}, cur.title),
         bar(cur.total ? cur.learned / (Math.ceil(PASS_SHARE * cur.total)) : 0),
         h('span', { class: 'muted small' }, `${cur.learned} of ${Math.ceil(PASS_SHARE * cur.total)} cards learned to pass · ${cur.total - cur.started} not started yet`)),
-      h('button', { class: 'btn primary', onclick: () => startReview(SECTIONS.grammar) }, 'Continue'))
+      h('button', { class: 'btn primary', onclick: () => startReview(sec) }, 'Continue'))
       : h('p', { class: 'muted' }, st.nodes.some((n) => n.status === 'locked') ? '' : 'Every stop with content is passed. 🎉'),
     levels.map((lv) => {
-      const id = `lv-${lv.id}`;
+      const id = `lv-${sec.id}-${lv.id}`;
       const open = openPanels.has(id) || (!openPanels.has(`${id}-closed`) && lv.id === cur?.level);
       const groups = [...new Set(st.nodes.filter((n) => n.level === lv.id).map((n) => n.group))];
       return h('details', { class: 'lv-list', open, ontoggle: (e) => {
@@ -398,7 +400,7 @@ function renderSectionHome(sec) {
         !st.total ? h('span', { class: 'muted small' }, 'Connect your private lessons under Settings on the start page, or add lessons to this repository.') : null,
         !st.canStart && st.upcoming ? h('span', { class: 'muted' }, `Next review in ${formatInterval(st.upcoming - Date.now())}`) : null,
         !st.canStart && unseenUnits(sec).length ? h('span', { class: 'muted small' }, `Daily new limit reached – raise it in Settings on the start page to learn more today, or use Practise below.`) : null)),
-    sec.id === 'grammar' ? renderRoadmap() : null,
+    renderRoadmap(sec),
     renderLessons(sec), secQs(sec).length ? renderRuleTable(sec) : null, sec.id === 'vocab' ? renderDecks() : null,
     warn.length ? h('section', { class: 'card' },
       h('details', {}, h('summary', {}, `Content check: ${warn.length} issue(s)`),
@@ -1355,8 +1357,13 @@ async function boot() {
     if (!unitsByLesson.has(id)) unitsByLesson.set(id, []);
     unitsByLesson.get(id).push(u);
   }
-  roadNodes = roadmap ? roadmapNodes(roadmap) : [];
   vocabExUnits = buildUnits(questions.filter((q) => q.section === 'vocab'), Infinity);
+  for (const u of vocabExUnits) {
+    const id = u.questions[0].lesson;
+    if (!unitsByLesson.has(id)) unitsByLesson.set(id, []);
+    unitsByLesson.get(id).push(u);
+  }
+  for (const sid of Object.keys(roadNodes)) roadNodes[sid] = roadmap ? roadmapNodes(roadmap, ROAD_SEC[sid]) : [];
   wordUnits = buildWordUnits(words);
   dlg = initDialogues({
     h, put, add, md, textWithBreaks, textInput, umlautKeys, Rating, createEmptyCard, formatInterval, RATINGS, MAX_LOGS, app, meta, go,

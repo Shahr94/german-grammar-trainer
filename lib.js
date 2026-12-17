@@ -445,9 +445,12 @@ export const BADGES = [
 export const PASS_SHARE = 0.8; // share of a stop's cards that must be learned (FSRS review state) to pass it
 export function validateRoadmap(r) {
   if (!r || !Array.isArray(r.levels)) return ['roadmap.json: needs a "levels" list.'];
-  const w = [], ids = new Set();
+  const w = [], ids = new Set(), lvIds = new Set();
   r.levels.forEach((lv, i) => {
     if (!lv?.id) w.push(`roadmap.json: level #${i + 1} has no id.`);
+    else if (lvIds.has(lv.id)) w.push(`roadmap.json: duplicate level id "${lv.id}" (ids must differ across sections, e.g. "B2" and "W-B2").`);
+    lvIds.add(lv?.id);
+    if (lv?.section != null && !ROAD_SECTIONS.includes(lv.section)) w.push(`roadmap.json: level ${lv.id}: "section" must be ${ROAD_SECTIONS.map((x) => `"${x}"`).join(' or ')}.`);
     if (!Array.isArray(lv?.groups)) { w.push(`roadmap.json: level ${lv?.id} has no "groups" list.`); return; }
     lv.groups.forEach((g) => (Array.isArray(g?.nodes) ? g.nodes : []).forEach((n) => {
       if (!n?.id || !n.title) w.push(`roadmap.json: a node in ${lv.id} / ${g.title} needs an id and a title.`);
@@ -458,9 +461,11 @@ export function validateRoadmap(r) {
   });
   return w;
 }
-export function roadmapNodes(r) {
+// A level belongs to the Grammatik path unless it says "section": "wortschatz".
+export const ROAD_SECTIONS = ['grammatik', 'wortschatz'];
+export function roadmapNodes(r, section = 'grammatik') {
   const out = [];
-  for (const lv of r?.levels || []) for (const g of lv.groups || []) for (const n of g.nodes || []) {
+  for (const lv of r?.levels || []) if ((lv.section || 'grammatik') === section) for (const g of lv.groups || []) for (const n of g.nodes || []) {
     out.push({ id: n.id, title: n.title, lessons: n.lessons || [n.id], level: lv.id, levelTitle: lv.title || lv.id, group: g.title || '', index: out.length });
   }
   return out;

@@ -80,13 +80,16 @@ console.log(`→ Grammatik: ${gram.length} exercises, ${units.length} FSRS cards
 console.log(`→ Wortschatz: ${all.length - gram.length} exercises (one card each), ${wordCount} words`);
 console.log(`→ Dialoge: ${dialogueCount}`);
 if (roadmap) {
-  const nodes = roadmapNodes(roadmap);
-  const gramLessons = new Set(gram.map((q) => q.lesson));
-  const onRoad = new Set(nodes.flatMap((n) => n.lessons));
-  for (const n of nodes) for (const id of n.lessons) if (lessonIds.has(id) && !gramLessons.has(id)) fail(`roadmap.json: ${n.id} points to "${id}", which has no Grammatik exercises`);
-  const filled = nodes.filter((n) => n.lessons.some((id) => gramLessons.has(id)));
-  const extras = [...gramLessons].filter((id) => !onRoad.has(id));
-  const per = [...new Set(nodes.map((n) => n.level))].map((lv) => `${lv} ${filled.filter((n) => n.level === lv).length}/${nodes.filter((n) => n.level === lv).length}`);
-  console.log(`→ Roadmap: ${per.join(' · ')} stops with content${extras.length ? ` · not on the roadmap (extras): ${extras.length} lesson(s)` : ''}`);
+  for (const [section, name, secId] of [['grammatik', 'Grammatik', 'grammar'], ['wortschatz', 'Wortschatz', 'vocab']]) {
+    const nodes = roadmapNodes(roadmap, section);
+    if (!nodes.length) continue;
+    const secLessons = new Set(all.filter((q) => q.section === secId).map((q) => q.lesson));
+    const onRoad = new Set(nodes.flatMap((n) => n.lessons));
+    for (const n of nodes) for (const id of n.lessons) if (lessonIds.has(id) && !secLessons.has(id)) fail(`roadmap.json: ${n.id} points to "${id}", which has no ${name} exercises`);
+    const filled = nodes.filter((n) => n.lessons.some((id) => secLessons.has(id)));
+    const extras = [...secLessons].filter((id) => !onRoad.has(id));
+    const per = [...new Set(nodes.map((n) => n.level))].map((lv) => `${lv} ${filled.filter((n) => n.level === lv).length}/${nodes.filter((n) => n.level === lv).length}`);
+    console.log(`→ Roadmap ${name}: ${per.join(' · ')} stops with content${extras.length ? ` · not on the roadmap (extras): ${extras.length} lesson(s)` : ''}`);
+  }
 }
 process.exit(problems ? 1 : 0);
