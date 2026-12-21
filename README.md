@@ -141,6 +141,15 @@ The Grammatik page (and the Wortschatz page) can show a **roadmap**: levels (B2 
 - **Badges** are listed on the start page.
 - Everything is worked out from the synced progress, so it is the same on every device. When old logs are trimmed, their daily totals are kept (`xpDays`).
 
+## Keyboard
+
+Everything works without a mouse:
+
+- **Gaps:** Tab moves from gap to gap (the hint buttons are skipped); typing `?` in a gap shows its hint; Enter checks.
+- **Choice cards:** Tab or the arrow keys move between options, and number keys 1–9 pick one directly. Enter picks the focused option and checks. When several answers are right, Space or Enter toggles an option; then Tab to Check and press Enter.
+- **Build the sentence:** Enter or Space on a piece moves it; focus stays on the pieces, then moves to Check.
+- **After checking:** Enter goes on (Next, or the suggested rating); keys 1–4 choose a rating.
+
 ## Sync
 
 Open Settings → Sync between devices and paste a GitHub token that has only the `gist` scope. Use the same token on each device. Progress is stored in a private gist called `grammatik-trainer-progress.json` and merged on every sync: the newest review of each card wins, and no review history is lost.

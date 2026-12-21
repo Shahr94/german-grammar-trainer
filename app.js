@@ -725,6 +725,7 @@ function renderQuestion(q, unit) {
   }
   current.doCheck = doCheck;
   current.pick = ex.pick;
+  current.enterOn = ex.enterOn;
 
   const label = session.mode === 'practice' ? `practice: ${session.title}`
     : !cardOf(unit) ? 'new' : unit.kind === 'rule' ? 'review (rule card)' : 'review';
@@ -932,9 +933,23 @@ function renderChoice(q, body) {
     h('p', { class: 'instruction' }, instruction(q, c.multiple ? 'Choose all that apply.' : 'Choose the right answer.')),
     c.question ? h('p', { class: 'question', lang: 'de' }, textWithBreaks(c.question)) : null,
     h('div', { class: 'options' }, buttons.map((b, k) => (k < 9 ? (b.prepend(h('kbd', {}, k + 1)), b) : b))));
+  // Keyboard: Tab or arrow keys move between options, Space toggles, Enter picks the focused option and checks
+  // (with several answers Enter toggles; Check then submits). Number keys pick directly.
+  buttons.forEach((b, k) => b.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (step) { e.preventDefault(); buttons[(k + step + buttons.length) % buttons.length].focus(); }
+  }));
   return {
     typing: false,
-    pick: (k) => buttons[k]?.click(),
+    focus: () => buttons[0]?.focus(),
+    pick: (k) => { if (!buttons[k] || buttons[k].disabled) return; buttons[k].click(); buttons[k].focus(); },
+    enterOn(el) {
+      const k = buttons.indexOf(el);
+      if (k < 0) return false;
+      if (c.multiple) { el.click(); return true; }
+      if (!picked.has(opts[k])) el.click();
+      return false; // single choice: go on and check
+    },
     ready: () => picked.size > 0,
     check() {
       const ok = picked.size === right.size && [...picked].every((o) => right.has(o));
@@ -1070,14 +1085,18 @@ function renderSorting(q, body) {
   const zone = h('div', { class: 'zone', 'aria-label': 'Your sentence' });
   const poolEl = h('div', { class: 'pool' });
   const draw = () => {
+    const hadFocus = zone.contains(document.activeElement) || poolEl.contains(document.activeElement);
     put(zone, answer.length ? answer.map((x, k) => h('button', { class: 'chip', disabled: locked, onclick: () => { answer.splice(k, 1); pool.push(x); draw(); } }, x.t))
       : h('span', { class: 'muted small' }, 'Tap the pieces below in the right order.'));
     put(poolEl, pool.map((x, k) => h('button', { class: 'chip', disabled: locked, onclick: () => { pool.splice(k, 1); answer.push(x); draw(); } }, x.t)));
+    // Keyboard: Enter/Space on a chip moves it; focus stays on the pieces, then goes to Check when all are placed.
+    if (hadFocus && !locked) (poolEl.querySelector('button') || poolEl.closest('.card')?.querySelector('.row .btn.primary'))?.focus();
   };
   draw();
   add(body, h('p', { class: 'instruction' }, instruction(q, 'Build the sentence.')), zone, poolEl);
   return {
     typing: false,
+    focus: () => poolEl.querySelector('button')?.focus(),
     ready: () => pool.length === 0,
     check() {
       locked = true; draw();
@@ -1318,7 +1337,9 @@ document.addEventListener('keydown', (e) => {
   if (current.phase === 'answer' && current.pick && /^[1-9]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) {
     e.preventDefault(); current.pick(Number(e.key) - 1);
   } else if (current.phase === 'answer' && e.key === 'Enter' && !onButton) {
-    e.preventDefault(); current.doCheck();
+    e.preventDefault();
+    if (e.target.classList?.contains('option') && current.enterOn?.(e.target)) return;
+    current.doCheck();
   } else if (current.phase === 'rate') {
     const r = RATINGS.find((x) => x.key === e.key);
     if (r) { e.preventDefault(); rate(current.q, current.unit, r.value, current.result); }
