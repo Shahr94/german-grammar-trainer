@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matches, findSpan, buildUnits, mergeStores, normalizeStore, defaultStore, validateLesson, usableQuestions, wordDiff, fromManifest, validateDialogue, dialogueLines, firstLetters, halfHidden,
-  trimLogs, dailyActivity, streakInfo, totalXp, XP, localDay, validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary, gradeAnswer, isTypo } from '../lib.js';
+  trimLogs, dailyActivity, streakInfo, totalXp, XP, localDay, validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary, gradeAnswer, isTypo, fmtDuration } from '../lib.js';
 
 test('answers ignore case, punctuation, hyphens and ß/ss', () => {
   assert.ok(matches('ist', ['Ist']));
@@ -259,4 +259,25 @@ test('roadmap: levels with "section": "wortschatz" form their own path', () => {
   assert.deepEqual(roadmapNodes(r, 'wortschatz').map((n) => [n.id, n.index, n.levelTitle]), [['w1', 0, 'B2'], ['w2', 1, 'B2']]);
   assert.equal(validateRoadmap({ levels: [{ id: 'B2', groups: [] }, { id: 'B2', section: 'wortschatz', groups: [] }] }).length, 1);
   assert.equal(validateRoadmap({ levels: [{ id: 'X', section: 'vocab', groups: [] }] }).length, 1);
+});
+
+test('study time: summed per day from log.ms and kept when old logs are trimmed', () => {
+  const st = defaultStore();
+  const at = (d, h) => new Date(`${d}T${String(h).padStart(2, '0')}:00:00`).toISOString();
+  st.logs = [
+    { t: at('2026-03-01', 9), q: 'a/1', correct: true, ms: 60000 },
+    { t: at('2026-03-01', 10), q: 'a/2', correct: false, ms: 30000, kind: 'dialogue' },
+    { t: at('2026-03-02', 9), q: 'a/3', correct: true },
+    { t: at('2026-03-03', 9), q: 'a/4', correct: true, ms: 1000 },
+  ];
+  const before = dailyActivity(st);
+  assert.equal(before['2026-03-01'].ms, 90000);
+  assert.equal(before['2026-03-02'].ms, 0);
+  trimLogs(st, 1);
+  const after = dailyActivity(st);
+  assert.equal(after['2026-03-01'].ms, 90000);
+  assert.equal(after['2026-03-01'].dlg, 1);
+  assert.equal(after['2026-03-03'].ms, 1000);
+  assert.equal(fmtDuration(90000), '2 min');
+  assert.equal(fmtDuration(95 * 60000), '1 h 35 min');
 });

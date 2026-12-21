@@ -385,23 +385,34 @@ export function trimLogs(store, max = MAX_LOGS) {
     if (d > cut) { keep.push(l); continue; }
     const o = store.xpDays[d] || (store.xpDays[d] = { xp: 0, n: 0, ok: 0 });
     o.xp += xpOfLog(l); o.n++; if (l.correct) o.ok++;
+    if (l.kind === 'dialogue') o.dlg = (o.dlg || 0) + 1;
+    if (l.ms) o.ms = (o.ms || 0) + l.ms;
   }
   store.logs = keep;
   return store;
 }
-// Per day: { xp, n (answers), ok (right answers), dlg (dialogue answers) }.
+// Per day: { xp, n (answers), ok (right answers), dlg (dialogue answers), ms (study time) }.
+// Study time is stored on each answer (log.ms: active time since the previous answer), so it syncs
+// with the logs and every device shows the same total.
 export function dailyActivity(store) {
   const out = {};
-  for (const [d, v] of Object.entries(store.xpDays || {})) out[d] = { dlg: 0, ...v };
+  for (const [d, v] of Object.entries(store.xpDays || {})) out[d] = { dlg: 0, ms: 0, ...v };
   for (const l of store.logs || []) {
     const d = localDay(l.t);
     if (store.xpDays?.[d]) continue;
-    const o = out[d] || (out[d] = { xp: 0, n: 0, ok: 0, dlg: 0 });
-    o.xp += xpOfLog(l); o.n++; if (l.correct) o.ok++; if (l.kind === 'dialogue') o.dlg++;
+    const o = out[d] || (out[d] = { xp: 0, n: 0, ok: 0, dlg: 0, ms: 0 });
+    o.xp += xpOfLog(l); o.n++; if (l.correct) o.ok++; if (l.kind === 'dialogue') o.dlg++; o.ms += l.ms || 0;
   }
   return out;
 }
 // A day counts for the streak when its XP reaches the daily goal. Today only adds to the streak once it is met.
+// Active study time: counts only while a card is on screen, the page is visible and there was input
+// in the last IDLE_MS. One answer carries at most ANSWER_CAP_MS.
+export const STUDY = { IDLE_MS: 2 * 60 * 1000, ANSWER_CAP_MS: 10 * 60 * 1000, TICK_CAP_MS: 5000 };
+export function fmtDuration(ms) {
+  const m = Math.round((ms || 0) / 60000);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
 export function streakInfo(act, goal, today) {
   const met = (d) => (act[d]?.xp || 0) >= goal;
   let current = 0;

@@ -114,7 +114,8 @@ export function initDialogues(ctx) {
     const st = store();
     const now = new Date();
     st.cards[key] = ctx.getScheduler().next(st.cards[key] || createEmptyCard(now), now, rating).card;
-    st.logs.push({ t: now.toISOString(), q: logQ, unit: key, rating, correct, kind: 'dialogue' });
+    const ms = ctx.takeStudyTime?.() || 0;
+    st.logs.push({ t: now.toISOString(), q: logQ, unit: key, rating, correct, kind: 'dialogue', ...(ms ? { ms } : {}) });
     ctx.trimLogs(st);
     ctx.save();
   }

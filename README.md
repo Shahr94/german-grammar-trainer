@@ -137,6 +137,7 @@ The Grammatik page (and the Wortschatz page) can show a **roadmap**: levels (B2 
 - **Stars:** ★ passed · ★★ every card learned and stable for at least a week · ★★★ stable for a month.
 - **XP:** a right answer gives 10 XP, a wrong one 4 (practice: 5 and 2), and dialogue lines count the same way. Passing a stop gives 50 XP, finishing a level 300 XP.
 - **Daily goal and streak:** set the daily goal in Settings (default 50 XP). A day counts for the streak when you reach the goal.
+- **Study time:** the clock in the top bar shows today's study time. It runs only during a session (grammar, vocabulary or dialogue), while the page is visible and you've given input in the last 2 minutes. Each answer stores the active time since the previous answer (`ms` in the log, at most 10 minutes), so totals sync like everything else. Time on a card you leave without answering is not counted. The start page shows the last 14 days.
 - **Badges** are listed on the start page.
 - Everything is worked out from the synced progress, so it is the same on every device. When old logs are trimmed, their daily totals are kept (`xpDays`).
 

@@ -3,7 +3,7 @@ import { fsrs, generatorParameters, createEmptyCard, Rating } from './vendor/ts-
 import {
   TYPES, RULE_CARD_MIN, MAX_LOGS, canon, matches, stripPunct, findSpan, validateLesson, usableQuestions,
   buildUnits, sectionOf, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord, wordDiff, gradeAnswer, ORDER_RULE, fromManifest,
-  validateDialogue, trimLogs, dailyActivity, streakInfo, totalXp, BADGES, XP, xpOfLog,
+  validateDialogue, trimLogs, dailyActivity, streakInfo, totalXp, BADGES, XP, xpOfLog, STUDY, fmtDuration, localDay,
   validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary, PASS_SHARE,
 } from './lib.js';
 import { initDialogues } from './dialogue.js';
@@ -51,6 +51,7 @@ const openPanels = new Set(); // which <details> panels stay open across re-rend
 
 const app = document.getElementById('app');
 const meta = document.getElementById('topbar-meta');
+const clockEl = document.getElementById('clock');
 const syncBadge = document.getElementById('sync-badge');
 
 /* ---------- DOM helpers ---------- */
@@ -217,6 +218,7 @@ function renderStart() {
       playerStrip(),
       h('p', { class: 'muted' }, 'What do you want to practise?'),
       h('div', { class: 'tiles' }, Object.values(SECTIONS).map(sectionTile), dialogueTile())),
+    renderStudyTime(),
     renderBadges(),
     renderSettings());
 }
@@ -240,6 +242,35 @@ function dialogueTile() {
     h('span', { class: `tile-count${st.due ? ' has' : ''}` }, !st.count ? 'No dialogues yet' : st.due ? `${st.due} due` : 'All done for now'),
     h('span', { class: 'muted small' }, st.count ? `${st.count} dialogue(s)` : ''));
 }
+
+/* ---------- study clock ---------- */
+// Counts active time in a session (grammar, vocabulary or dialogue): page visible and some input in
+// the last two minutes. Each answer takes the time since the previous answer (log.ms), so the daily
+// total lives in the synced logs. Time on a card you leave without answering is not counted.
+const clock = { pending: 0, last: Date.now(), input: Date.now() };
+const studying = () => view === 'session' || view === 'dialogue-session';
+for (const ev of ['keydown', 'pointerdown', 'input', 'wheel', 'touchstart']) addEventListener(ev, () => { clock.input = Date.now(); }, { passive: true, capture: true });
+function clockTick() {
+  const now = Date.now();
+  const dt = Math.min(now - clock.last, STUDY.TICK_CAP_MS);
+  clock.last = now;
+  const active = studying() && document.visibilityState === 'visible' && now - clock.input < STUDY.IDLE_MS;
+  if (active) clock.pending += dt;
+  else if (!studying()) clock.pending = 0; // left a session: time on an unanswered card is dropped
+  if (!store) return;
+  const total = (dailyActivity(store)[today()]?.ms || 0) + clock.pending;
+  const s = Math.floor(total / 1000);
+  clockEl.textContent = `⏱ ${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}:` : ''}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
+  clockEl.classList.toggle('running', active);
+  clockEl.title = active ? 'Study time today – running' : studying() ? 'Study time today – paused (no input for 2 min or page hidden)' : 'Study time today';
+}
+// The time to store on an answer; resets the counter.
+function takeStudyTime() {
+  const ms = Math.min(Math.round(clock.pending), STUDY.ANSWER_CAP_MS);
+  clock.pending = 0;
+  return ms;
+}
+addEventListener('visibilitychange', () => { clock.last = Date.now(); });
 
 /* ---------- gamification ---------- */
 const goal = () => Number(store.settings.dailyGoal) || 50;
@@ -266,6 +297,34 @@ function playerStrip() {
     lv ? h('a', { class: 'p-box p-level', href: '#grammatik', title: 'Your roadmap level' },
       h('div', { class: 'p-row' }, h('b', {}, lv.id), h('span', {}, `${lv.passed}/${lv.stops + lv.soon} stops`)), bar(lv.passed / (lv.stops + lv.soon))) : null,
     h('div', { class: 'p-box p-xp' }, h('b', {}, `⚡ ${fmtNum(totalXp(act, store.badges))}`), h('span', {}, 'XP total')));
+}
+// Study time per day for the last 14 days (bars), with today highlighted.
+function renderStudyTime() {
+  const act = dailyActivity(store);
+  const t = today();
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(`${t}T12:00:00`); d.setDate(d.getDate() - 13 + i);
+    const key = localDay(d.toISOString());
+    return { key, ms: (act[key]?.ms || 0) + (key === t ? clock.pending : 0), date: d };
+  });
+  const week = days.slice(7).reduce((x, d) => x + d.ms, 0);
+  const active = days.filter((d) => d.ms > 0);
+  const avg = active.length ? days.reduce((x, d) => x + d.ms, 0) / active.length : 0;
+  const top = Math.max(30 * 60000, ...days.map((d) => d.ms));
+  const wd = (d) => d.toLocaleDateString(undefined, { weekday: 'short' });
+  const label = (d) => `${d.date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}: ${fmtDuration(d.ms)}`;
+  return h('section', { class: 'card study' },
+    h('h2', {}, 'Study time'),
+    h('p', { class: 'study-sum' },
+      h('span', {}, h('b', {}, fmtDuration(days[13].ms)), ' today'),
+      h('span', {}, h('b', {}, fmtDuration(week)), ' last 7 days'),
+      h('span', {}, h('b', {}, fmtDuration(avg)), ' a day on days you studied')),
+    h('div', { class: 'study-chart', role: 'list', 'aria-label': 'Study time, last 14 days' },
+      days.map((d, i) => h('div', { class: `sbar${i === 13 ? ' today' : ''}`, role: 'listitem', tabindex: '0', title: label(d), 'aria-label': label(d) },
+        h('span', { class: 'sval' }, i === 13 && d.ms ? fmtDuration(d.ms) : ''),
+        h('i', { style: `height:${d.ms ? Math.max(3, Math.round((d.ms / top) * 100)) : 0}%` }),
+        h('span', { class: 'sday' }, i === 13 ? 'today' : wd(d.date))))),
+    h('p', { class: 'muted small' }, 'Counted while a card is on screen and you are active. It pauses after 2 minutes without input or when the app is in the background. The clock at the top shows today’s total.'));
 }
 function renderBadges() {
   const got = BADGES.filter((b) => store.badges[b.id]);
@@ -728,7 +787,8 @@ function startingCard(unit, now) {
 function logResult(q, unit, rating, result, practice) {
   const now = new Date();
   store.lastShown[q.key] = now.getTime();
-  const log = { t: now.toISOString(), q: q.key, unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(result.near ? { near: true } : {}), ...(result.overridden ? { override: true, given: String(result.given).slice(0, 300) } : {}), ...(q.section === 'vocab' ? { kind: 'vocab' } : {}), ...(practice ? { practice: true } : {}) };
+  const ms = takeStudyTime();
+  const log = { t: now.toISOString(), q: q.key, ...(ms ? { ms } : {}), unit: unit?.key ?? null, rating: rating ?? null, correct: result.correct, rules: result.perRule, ...(result.near ? { near: true } : {}), ...(result.overridden ? { override: true, given: String(result.given).slice(0, 300) } : {}), ...(q.section === 'vocab' ? { kind: 'vocab' } : {}), ...(practice ? { practice: true } : {}) };
   store.logs.push(log);
   trimLogs(store);
   session.xp += xpOfLog(log);
@@ -1369,12 +1429,13 @@ async function boot() {
   wordUnits = buildWordUnits(words);
   dlg = initDialogues({
     h, put, add, md, textWithBreaks, textInput, umlautKeys, Rating, createEmptyCard, formatInterval, RATINGS, MAX_LOGS, app, meta, go,
-    getStore: () => store, save, getScheduler: () => scheduler, trimLogs,
+    getStore: () => store, save, getScheduler: () => scheduler, trimLogs, takeStudyTime,
     dialogues: () => dialogues, warnings: () => dialogueWarnings,
     view: () => view, setView: (v) => { view = v; session = null; current = null; },
     isOpen: (id) => openPanels.has(id), setOpen: (id, open) => (open ? openPanels.add(id) : openPanels.delete(id)),
   });
   booted = true;
+  clockTick(); setInterval(clockTick, 1000);
   checkAchievements();
   goalMetBefore = streakInfo(dailyActivity(store), goal(), today()).todayMet;
   save({ sync: false });
