@@ -152,6 +152,12 @@ Personal notes: tips, rules and example sentences you want to keep. They are sto
 - **Notizbuch page** (`#notizen`, a tile on the start page): add free notes, search, filter by `#tag`
   (any `#word` in a note), edit, delete, practise the card a note belongs to (or all of them), copy or
   download as Markdown.
+- **Make a card from a note** (🃏 Make card): tap the words to hide. Neighbouring words on one line form one
+  gap (at most 4 words, so answers stay short), and punctuation stays outside the gap. Choose Grammatik or
+  Wortschatz, and whether the first letter is shown as a hint. The card is a normal FSRS card (key `n:<note id>`,
+  rule `own-cards` = "Meine Karten"). Your own new cards come before lesson cards, within the daily new limit.
+  After checking, the note is shown. The card keeps its own copy of the words: if you edit the note later,
+  the notebook says so, and Edit card can rebuild it from the new text. Remove card keeps the note.
 - Sync: each edit stamps the note, and the newer version wins. A deleted note keeps an empty marker so
   another device can't bring it back.
 

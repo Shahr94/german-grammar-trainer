@@ -6,6 +6,7 @@ import {
   validateDialogue, trimLogs, dailyActivity, streakInfo, totalXp, BADGES, XP, xpOfLog, STUDY, fmtDuration, localDay,
   validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary, PASS_SHARE,
   makeNote, editNote, deleteNote, liveNotes, noteTags, notesMarkdown, NOTE_MAX,
+  OWN_RULE, GAP_MAX_WORDS, selectable, noteTokens, gapsFromSelection, cardQuestion,
 } from './lib.js';
 import { initDialogues } from './dialogue.js';
 
@@ -86,6 +87,7 @@ function loadStore() {
   try { return normalizeStore(JSON.parse(localStorage.getItem(STORE_KEY))); } catch { return defaultStore(); }
 }
 function save({ sync = true } = {}) {
+  rebuildOwnCards();
   roadCache = {};
   checkAchievements();
   try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { console.warn('Could not save progress', e); }
@@ -123,7 +125,11 @@ const newLeft = (sec) => Math.max(0, Number(sec.limit()) - newToday(sec));
 // the roadmap (extras such as exam practice) get every third new card, so they are not starved.
 const lessonOfUnit = (u) => u.questions[0].lesson;
 function unseenUnits(sec) {
-  const all = activeUnits(sec).filter((u) => !cardOf(u));
+  const fresh = activeUnits(sec).filter((u) => !cardOf(u));
+  const own = fresh.filter((u) => u.own); // cards you made yourself come first
+  return [...own, ...unseenLessonUnits(sec, fresh.filter((u) => !u.own))];
+}
+function unseenLessonUnits(sec, all) {
   if (!roadNodes[sec.id]?.length) return all;
   const rank = new Map();
   for (const n of roadState(sec.id).nodes) for (const id of n.lessons) rank.set(id, n.status === 'open' || n.status === 'passed' ? n.index : null);
@@ -1340,7 +1346,7 @@ function renderPrivateSettings() {
 // Personal notes (tips, rules, examples). Written from any card during a review (📝 Note or key N) or on the
 // Notizbuch page; stored in the synced store, so every device has them. A note written on a card is linked to
 // it: it shows up again after you check that card, and the notebook can practise the card.
-const nb = { query: '', tag: null, draft: '', editing: null, editText: '' }; // page state, kept across re-renders
+const nb = { query: '', tag: null, draft: '', editing: null, editText: '', carding: null, cardSel: null, cardOpt: null, cardFresh: false }; // page state, kept across re-renders
 const noteList = () => liveNotes(store);
 const notesOf = (q) => noteList().filter((n) => n.q === q.key);
 const secOfQ = (q) => SECTIONS[q.word || q.section === 'vocab' ? 'vocab' : 'grammar'];
@@ -1405,10 +1411,75 @@ function noteBox(q) {
 }
 // After checking: your own notes on this card come back.
 function notesShown(q) {
-  const mine = notesOf(q);
+  const mine = q.own ? [store.notes[q.noteId]].filter((n) => n && !n.del) : notesOf(q);
   if (!mine.length) return null;
-  return h('div', { class: 'my-notes' }, h('b', {}, '📝 Your note', mine.length > 1 ? 's' : ''),
+  return h('div', { class: 'my-notes' }, h('b', {}, q.own ? '📝 From your notebook' : `📝 Your note${mine.length > 1 ? 's' : ''}`),
     mine.map((n) => h('div', { class: 'note-text', lang: 'de' }, noteText(n.text))));
+}
+// Cards made from notes: rebuilt from the store on every save (so they follow sync, edits and deletes).
+function rebuildOwnCards() {
+  const own = liveNotes(store).map(cardQuestion).filter(Boolean);
+  const unit = (q) => ({ key: `n:${q.noteId}`, kind: 'q', own: true, rule: OWN_RULE, questions: [q], order: -1 });
+  questions = [...questions.filter((q) => !q.own), ...own];
+  for (const q of own) sectionOfKey.set(q.key, q.section);
+  units = [...units.filter((u) => !u.own), ...own.filter((q) => q.section === 'grammar').map(unit)];
+  vocabExUnits = [...vocabExUnits.filter((u) => !u.own), ...own.filter((q) => q.section === 'vocab').map(unit)];
+}
+const cardState = (n) => {
+  const c = store.cards[`n:${n.id}`];
+  if (!c) return 'new';
+  const ms = new Date(c.due).getTime() - Date.now();
+  return ms <= 0 ? 'due now' : `next in ${formatInterval(ms)}`;
+};
+// Pick the words to hide: tap words; neighbouring words on one line make one gap.
+function cardEditor(n) {
+  const fresh = !n.card;
+  const tokens = fresh || nb.cardFresh ? noteTokens(n.text) : n.card.tokens;
+  if (!nb.cardSel) nb.cardSel = new Set(fresh || nb.cardFresh ? [] : n.card.gaps.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k)));
+  if (!nb.cardOpt) {
+    const linked = n.q ? findQuestion(n.q) : null;
+    nb.cardOpt = { section: n.card?.section || (linked && secOfQ(linked).id === 'vocab' ? 'vocab' : 'grammar'), hint: n.card ? !!n.card.hint : true };
+  }
+  const sel = nb.cardSel, opt = nb.cardOpt;
+  const preview = h('div', { class: 'card-preview' });
+  const saveBtn = h('button', { class: 'btn primary', type: 'button' }, fresh ? 'Make card' : 'Save card');
+  const toks = tokens.map((t, i) => (t === '|' ? h('br') : !selectable(t) ? h('span', { class: 'tok plain' }, t)
+    : h('button', { class: `tok${sel.has(i) ? ' on' : ''}`, type: 'button', 'aria-pressed': String(sel.has(i)), onclick: (e) => {
+      sel.has(i) ? sel.delete(i) : sel.add(i);
+      e.currentTarget.classList.toggle('on'); e.currentTarget.setAttribute('aria-pressed', String(sel.has(i))); draw();
+    } }, t)));
+  const card = () => ({ tokens, gaps: gapsFromSelection(tokens, sel), section: opt.section, hint: opt.hint });
+  function draw() {
+    const c = card();
+    const q = cardQuestion({ id: n.id, card: c });
+    const long = c.gaps.some(([a, b]) => b - a + 1 > GAP_MAX_WORDS);
+    saveBtn.disabled = !q || long;
+    put(preview, !q ? h('span', { class: 'muted small' }, 'Tap the word(s) you want to hide.')
+      : [h('div', { lang: 'de' }, q.content.base_sentence.split(/(\{\d+\})/).map((p) => (/^\{\d+\}$/.test(p) ? h('span', { class: 'gap-mark' }, '____') : textWithBreaks(p)))),
+        h('div', { class: 'muted small' }, 'Answer: ', q.content.interactions.map((x) => x.correct_answer).join(' · ')),
+        long ? h('div', { class: 'warn small' }, `Keep each gap short: at most ${GAP_MAX_WORDS} words.`) : null]);
+  }
+  const close = () => { nb.carding = null; nb.cardSel = null; nb.cardOpt = null; nb.cardFresh = false; renderNotebook(); };
+  saveBtn.addEventListener('click', () => {
+    if (saveBtn.disabled) return;
+    putNote({ ...n, card: card(), u: Math.max(Date.now(), (n.u || 0) + 1) });
+    close();
+  });
+  draw();
+  return h('div', { class: 'card-editor' },
+    h('p', { class: 'muted small' }, 'Tap the words to hide. Neighbouring words on one line become one gap.'),
+    h('div', { class: 'tokens', lang: 'de' }, toks.flatMap((el, i) => (i && tokens[i] !== '|' && tokens[i - 1] !== '|' ? [' ', el] : [el]))),
+    preview,
+    h('div', { class: 'row small' },
+      h('label', {}, 'Section ', h('select', { onchange: (e) => { opt.section = e.target.value; } },
+        h('option', { value: 'grammar', selected: opt.section === 'grammar' }, 'Grammatik'),
+        h('option', { value: 'vocab', selected: opt.section === 'vocab' }, 'Wortschatz'))),
+      h('label', {}, h('input', { type: 'checkbox', checked: opt.hint, onchange: (e) => { opt.hint = e.target.checked; draw(); } }), ' First letter as hint')),
+    h('div', { class: 'row' }, saveBtn,
+      h('button', { class: 'btn ghost', type: 'button', onclick: close }, 'Cancel'),
+      !fresh ? h('button', { class: 'btn ghost', type: 'button', onclick: () => {
+        if (confirm('Remove this card? The note stays.')) { putNote({ ...n, card: null, u: Math.max(Date.now(), (n.u || 0) + 1) }); close(); }
+      } }, 'Remove card') : null));
 }
 function notebookTile() {
   const list = noteList();
@@ -1424,9 +1495,11 @@ function renderNotebook() {
   const all = noteList();
   const tags = new Map();
   for (const n of all) for (const t of noteTags(n.text)) tags.set(t, (tags.get(t) || 0) + 1);
-  if (nb.tag && !tags.has(nb.tag)) nb.tag = null;
+  if (nb.tag && nb.tag !== '\0cards' && !tags.has(nb.tag)) nb.tag = null;
   const q = canon(nb.query);
-  const shown = all.filter((n) => (!nb.tag || noteTags(n.text).includes(nb.tag)) && (!q || canon(`${n.text} ${n.src || ''}`).includes(q)));
+  const cards = all.filter((n) => n.card).length;
+  if (nb.tag === '\0cards' && !cards) nb.tag = null;
+  const shown = all.filter((n) => (!nb.tag || (nb.tag === '\0cards' ? n.card : noteTags(n.text).includes(nb.tag))) && (!q || canon(`${n.text} ${n.src || ''}`).includes(q)));
   const listEl = h('div', { class: 'note-list' });
   const draw = () => put(listEl, shown.length ? shown.map(noteItem) : h('p', { class: 'muted' }, all.length ? 'No note matches.' : 'No notes yet. Write one above, or tap 📝 Note on any card during a review.'));
   const search = h('input', { type: 'search', class: 'note-search', placeholder: 'Search notes…', value: nb.query, 'aria-label': 'Search notes', oninput: (e) => {
@@ -1436,7 +1509,7 @@ function renderNotebook() {
   const adder = noteEditor({ value: nb.draft, placeholder: 'New note – a tip, a rule, an example sentence… (#tags group notes)', saveLabel: 'Add note',
     onSave: (text) => { putNote(makeNote(text, { src: 'Notizbuch' })); nb.draft = ''; renderNotebook(); } });
   adder.ta.addEventListener('input', () => { nb.draft = adder.ta.value; });
-  const linked = [...new Set(shown.map((n) => n.q).filter(Boolean))].map(findQuestion).filter(Boolean);
+  const linked = [...new Set(shown.flatMap((n) => [n.q, n.card ? `note/${n.id}` : null]).filter(Boolean))].map(findQuestion).filter(Boolean);
   const msg = h('span', { class: 'muted small' });
   draw();
   put(app,
@@ -1448,8 +1521,10 @@ function renderNotebook() {
     h('section', { class: 'card notebook' },
       h('div', { class: 'row' }, search,
         h('span', { class: 'muted small' }, `${shown.length} of ${all.length}`)),
-      tags.size ? h('div', { class: 'note-tags' },
+      tags.size || cards ? h('div', { class: 'note-tags' },
         h('button', { class: `chip small${nb.tag ? '' : ' on'}`, type: 'button', onclick: () => { nb.tag = null; renderNotebook(); } }, 'All'),
+        cards ? h('button', { class: `chip small${nb.tag === '\0cards' ? ' on' : ''}`, type: 'button', 'aria-pressed': String(nb.tag === '\0cards'),
+          onclick: () => { nb.tag = nb.tag === '\0cards' ? null : '\0cards'; renderNotebook(); } }, '🃏 Cards ', h('span', { class: 'muted' }, cards)) : null,
         [...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => h('button', { class: `chip small${nb.tag === t ? ' on' : ''}`, type: 'button', 'aria-pressed': String(nb.tag === t),
           onclick: () => { nb.tag = nb.tag === t ? null : t; renderNotebook(); } }, `#${t} `, h('span', { class: 'muted' }, n)))) : null,
       listEl,
@@ -1476,13 +1551,20 @@ function noteItem(n) {
     requestAnimationFrame(() => ed.ta.focus());
     return h('article', { class: 'note' }, ed.el);
   }
+  if (nb.carding === n.id) return h('article', { class: 'note' }, h('div', { class: 'note-text', lang: 'de' }, noteText(n.text)), cardEditor(n));
+  const stale = n.card && noteTokens(n.text).join(' ') !== n.card.tokens.join(' ');
   return h('article', { class: 'note' },
     h('div', { class: 'note-text', lang: 'de' }, noteText(n.text)),
+    n.card ? h('div', { class: 'card-badge small' }, `🃏 Card · ${n.card.section === 'vocab' ? 'Wortschatz' : 'Grammatik'} · ${cardState(n)}`,
+      stale ? h('span', { class: 'muted' }, ' · made from an earlier version of this note') : null) : null,
     h('div', { class: 'note-meta muted small' },
       h('span', {}, new Date(n.t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), n.src && n.src !== 'Notizbuch' ? ` · ${n.src}` : ''),
       h('span', { class: 'note-actions' },
         card ? h('button', { class: 'btn tiny', type: 'button', title: 'Practise the card this note belongs to', onclick: () =>
           beginSession({ sec: secOfQ(card), mode: 'practice', title: 'Notizbuch', queue: [card], total: 1 }) }, 'Practise card') : null,
+        h('button', { class: 'btn tiny', type: 'button', title: n.card ? 'Change which words are hidden' : 'Turn this note into a card for your reviews',
+          onclick: () => { nb.carding = n.id; nb.cardSel = null; nb.cardOpt = null; nb.cardFresh = !!stale && confirm('The note changed since the card was made. Rebuild the card from the current note?'); renderNotebook(); } },
+          n.card ? 'Edit card' : '🃏 Make card'),
         h('button', { class: 'btn tiny', type: 'button', onclick: () => { nb.editing = n.id; nb.editText = ''; renderNotebook(); } }, 'Edit'),
         h('button', { class: 'btn tiny ghost', type: 'button', onclick: () => {
           if (confirm('Delete this note?')) { putNote(deleteNote(n)); renderNotebook(); }
@@ -1596,13 +1678,13 @@ async function boot() {
       privateStatus = { text: `Loaded ${questions.length + words.length - before} exercise(s)/word(s) from ${privateState.repo}.`, error: false };
     } catch (err) { privateStatus = { text: `Could not load private lessons: ${err.message}`, error: true }; }
   }
-  units = buildUnits(questions.filter((q) => q.section === 'grammar'));
+  units = buildUnits(questions.filter((q) => q.section === 'grammar' && !q.own));
   for (const u of units) {
     const id = u.questions[0].lesson;
     if (!unitsByLesson.has(id)) unitsByLesson.set(id, []);
     unitsByLesson.get(id).push(u);
   }
-  vocabExUnits = buildUnits(questions.filter((q) => q.section === 'vocab'), Infinity);
+  vocabExUnits = buildUnits(questions.filter((q) => q.section === 'vocab' && !q.own), Infinity);
   for (const u of vocabExUnits) {
     const id = u.questions[0].lesson;
     if (!unitsByLesson.has(id)) unitsByLesson.set(id, []);
@@ -1610,6 +1692,8 @@ async function boot() {
   }
   for (const sid of Object.keys(roadNodes)) roadNodes[sid] = roadmap ? roadmapNodes(roadmap, ROAD_SEC[sid]) : [];
   wordUnits = buildWordUnits(words);
+  if (!ruleLabels[OWN_RULE]) ruleLabels[OWN_RULE] = 'Meine Karten';
+  rebuildOwnCards();
   dlg = initDialogues({
     h, put, add, md, textWithBreaks, textInput, umlautKeys, Rating, createEmptyCard, formatInterval, RATINGS, MAX_LOGS, app, meta, go,
     getStore: () => store, save, getScheduler: () => scheduler, trimLogs, takeStudyTime,

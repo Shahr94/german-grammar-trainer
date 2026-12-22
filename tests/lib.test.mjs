@@ -298,3 +298,21 @@ test('notebook: tags, sync merge keeps the newer edit, deletes stay deleted', as
   assert.equal(normalizeStore({ cards: {} }).notes && typeof normalizeStore({ cards: {} }).notes, 'object');
   assert.match(notesMarkdown([n1]), /^## 1970-01-01 · L1\n\nwegen \+ Genitiv\n/);
 });
+
+test('own cards: a note becomes a cloze; punctuation stays outside the gap', async () => {
+  const { noteTokens, gapsFromSelection, cardQuestion, makeNote, deleteNote } = await import('../lib.js');
+  const text = 'Merke: wegen + Genitiv.\nwegen des Wetters #präpositionen';
+  const tokens = noteTokens(text);
+  assert.deepEqual(tokens, ['Merke:', 'wegen', '+', 'Genitiv.', '|', 'wegen', 'des', 'Wetters']);
+  // "+" is not a word; the line break splits runs
+  assert.deepEqual(gapsFromSelection(tokens, new Set([3, 2, 4, 6, 7])), [[3, 3], [6, 7]]);
+  const n = { ...makeNote(text, {}, 5000, () => 0.3), card: { tokens, gaps: [[3, 3], [6, 7]], section: 'grammar', hint: true } };
+  const q = cardQuestion(n);
+  assert.equal(q.content.base_sentence, 'Merke: wegen + {1}. | wegen {2}');
+  assert.deepEqual(q.content.interactions.map((x) => [x.correct_answer, x.hint]), [['Genitiv', 'G…'], ['des Wetters', 'd… W…']]);
+  assert.equal(q.key, `note/${n.id}`);
+  assert.equal(cardQuestion(deleteNote(n)), null);
+  assert.equal(cardQuestion({ ...n, card: { ...n.card, gaps: [[2, 9]] } }), null);
+  const v = cardQuestion({ ...n, card: { ...n.card, section: 'vocab', hint: false } });
+  assert.equal(v.section, 'vocab'); assert.equal(v.content.interactions[0].hint, undefined);
+});

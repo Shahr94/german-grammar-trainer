@@ -332,3 +332,14 @@ label.check { display: flex; gap: 8px; align-items: center; }
 .hashtag { color: var(--accent); text-decoration: none; }
 .hashtag:hover { text-decoration: underline; }
 .note-peek { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-editor { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+.card-editor .tokens { line-height: 2.3; }
+.tok { font: inherit; font-size: 16px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
+.tok:hover { border-color: var(--accent); }
+.tok.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.tok.plain { border: 0; background: none; padding: 2px 2px; cursor: default; }
+.card-preview { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.gap-mark { color: var(--accent); font-weight: 600; letter-spacing: 1px; }
+.card-badge { color: var(--accent); }
+.card-editor .warn { color: var(--bad); }
+.card-editor select { font: inherit; }

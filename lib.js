@@ -322,6 +322,55 @@ export function notesMarkdown(notes) {
   return notes.map((n) => `## ${n.t.slice(0, 10)}${n.src ? ` · ${n.src}` : ''}\n\n${n.text}\n`).join('\n');
 }
 
+// A note can become a cloze card: note.card = { tokens, gaps: [[from, to], …], section: 'grammar' | 'vocab', hint, u? }.
+// The card keeps its own copy of the words (tokens), so editing the note later doesn't break it.
+export const OWN_RULE = 'own-cards';
+export const GAP_MAX_WORDS = 4;
+const LETTER = /[\p{L}\p{N}]/u;
+export const selectable = (tok) => tok !== '|' && LETTER.test(tok);
+export function noteTokens(text = '') {
+  const lines = text.split('\n').map((l) => l.split(/\s+/).filter((w) => w && !/^#[\p{L}\p{N}_-]+$/u.test(w))).filter((l) => l.length);
+  return lines.flatMap((l, i) => (i ? ['|', ...l] : l));
+}
+// Selected token indexes → gaps: runs of neighbouring selected words on one line.
+export function gapsFromSelection(tokens, selected) {
+  const gaps = [];
+  const sel = [...selected].filter((i) => selectable(tokens[i] || '')).sort((a, b) => a - b);
+  for (const i of sel) {
+    const last = gaps[gaps.length - 1];
+    if (last && last[1] === i - 1) last[1] = i; else gaps.push([i, i]);
+  }
+  return gaps;
+}
+export function cardQuestion(note) {
+  const c = note?.card;
+  if (!c || note.del || !Array.isArray(c.tokens) || !c.gaps?.length) return null;
+  const t = c.tokens;
+  const parts = [];
+  const interactions = [];
+  let i = 0;
+  for (const [a, b] of [...c.gaps].sort((x, y) => x[0] - y[0])) {
+    if (a < i || b < a || b >= t.length) return null;
+    parts.push(...t.slice(i, a));
+    const lead = t[a].match(/^[^\p{L}\p{N}]*/u)[0];
+    const trail = t[b].match(/[^\p{L}\p{N}]*$/u)[0];
+    const words = t.slice(a, b + 1).join(' ');
+    const answer = words.slice(lead.length, words.length - trail.length);
+    const k = interactions.length + 1;
+    interactions.push({ placeholder_id: `{${k}}`, correct_answer: answer, rule_trigger: OWN_RULE,
+      ...(c.hint ? { hint: answer.split(' ').map((w) => `${w.match(LETTER)?.[0] || w[0]}…`).join(' ') } : {}) });
+    parts.push(`${lead}{${k}}${trail}`);
+    i = b + 1;
+  }
+  parts.push(...t.slice(i));
+  return {
+    key: `note/${note.id}`, lesson: 'notes', question_id: note.id, own: true, ownCard: true, noteId: note.id,
+    section: c.section === 'vocab' ? 'vocab' : 'grammar', type: 'dynamic_cloze', difficulty_level: '',
+    target_rules: [OWN_RULE], topic: 'Meine Karten', explanation_markdown: '',
+    content: { instruction: 'Your own card. Fill in the gap.', base_sentence: parts.join(' '), interactions },
+  };
+}
+
 /* ---------- dialogues ---------- */
 // A dialogue file is an object: { situation?, roles: { A: 'Name', B: 'Name' }, lines: [{ id, role, text, accepted?, en?, note? }],
 // variants?: [{ id, direction, lines: { <lineId>: 'new text' | { text, accepted?, hint? } } }] }.
