@@ -281,3 +281,20 @@ test('study time: summed per day from log.ms and kept when old logs are trimmed'
   assert.equal(fmtDuration(90000), '2 min');
   assert.equal(fmtDuration(95 * 60000), '1 h 35 min');
 });
+
+test('notebook: tags, sync merge keeps the newer edit, deletes stay deleted', async () => {
+  const { makeNote, editNote, deleteNote, liveNotes, noteTags, notesMarkdown } = await import('../lib.js');
+  assert.deepEqual(noteTags('Tipp: #Konjunktiv und #Passiv, nicht a#b'), ['konjunktiv', 'passiv']);
+  const n1 = makeNote('  wegen + Genitiv  ', { q: 'l/q1', src: 'L1' }, 1000, () => 0.5);
+  assert.equal(n1.text, 'wegen + Genitiv');
+  const n2 = makeNote('second', {}, 2000, () => 0.1);
+  const a = { ...defaultStore(), notes: { [n1.id]: n1, [n2.id]: n2 } };
+  const b = { ...defaultStore(), notes: { [n1.id]: editNote(n1, 'wegen + Genitiv (ugs. Dativ)', 3000), [n2.id]: deleteNote(n2, 3000) } };
+  for (const m of [mergeStores(a, b), mergeStores(b, a)]) {
+    assert.deepEqual(liveNotes(m).map((n) => n.text), ['wegen + Genitiv (ugs. Dativ)']);
+    assert.equal(m.notes[n2.id].del, true);
+    assert.equal(m.notes[n2.id].text, undefined);
+  }
+  assert.equal(normalizeStore({ cards: {} }).notes && typeof normalizeStore({ cards: {} }).notes, 'object');
+  assert.match(notesMarkdown([n1]), /^## 1970-01-01 · L1\n\nwegen \+ Genitiv\n/);
+});

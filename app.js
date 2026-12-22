@@ -5,6 +5,7 @@ import {
   buildUnits, sectionOf, defaultStore, normalizeStore, mergeStores, validateDeck, usableWords, buildWordUnits, checkWord, wordDiff, gradeAnswer, ORDER_RULE, fromManifest,
   validateDialogue, trimLogs, dailyActivity, streakInfo, totalXp, BADGES, XP, xpOfLog, STUDY, fmtDuration, localDay,
   validateRoadmap, roadmapNodes, nodeProgress, roadmapStatus, levelSummary, PASS_SHARE,
+  makeNote, editNote, deleteNote, liveNotes, noteTags, notesMarkdown, NOTE_MAX,
 } from './lib.js';
 import { initDialogues } from './dialogue.js';
 
@@ -192,9 +193,10 @@ function route() {
   const h0 = location.hash.split('/')[0];
   const sec = Object.values(SECTIONS).find((x) => x.hash === h0);
   const isDlg = h0 === '#dialoge';
-  if (location.hash.includes('/')) history.replaceState(null, '', sec ? sec.hash : isDlg ? '#dialoge' : location.pathname);
+  if (location.hash.includes('/')) history.replaceState(null, '', sec ? sec.hash : isDlg || h0 === '#notizen' ? h0 : location.pathname);
   current = null;
   if (isDlg) return dlg.renderHome();
+  if (h0 === '#notizen') return renderNotebook();
   sec ? renderSectionHome(sec) : renderStart();
 }
 function go(hash) {
@@ -217,7 +219,7 @@ function renderStart() {
       h('h1', {}, 'Guten Tag!'),
       playerStrip(),
       h('p', { class: 'muted' }, 'What do you want to practise?'),
-      h('div', { class: 'tiles' }, Object.values(SECTIONS).map(sectionTile), dialogueTile())),
+      h('div', { class: 'tiles' }, Object.values(SECTIONS).map(sectionTile), dialogueTile(), notebookTile())),
     renderStudyTime(),
     renderBadges(),
     renderSettings());
@@ -468,6 +470,7 @@ function renderSectionHome(sec) {
 function rerender() {
   if (view === 'dialogue-session') return; // never interrupt a dialogue (sync can finish in the middle of one)
   if (view === 'dialogues') return dlg.renderHome();
+  if (view === 'notebook') return document.activeElement?.closest?.('.notebook') ? null : renderNotebook(); // don't disturb typing
   view in SECTIONS ? renderSectionHome(SECTIONS[view]) : renderStart();
 }
 const secQs = (sec) => questions.filter((q) => q.section === sec.id && enabled(q));
@@ -699,6 +702,8 @@ function renderQuestion(q, unit) {
   const checkBtn = h('button', { class: 'btn primary', onclick: () => doCheck() }, 'Check');
   const keys = ex.typing ? umlautKeys() : null;
   current = { q, unit, phase: 'answer' };
+  const note = noteBox(q);
+  current.openNote = note.open;
 
   function doCheck() {
     if (current.phase !== 'answer' || !ex.ready()) return;
@@ -736,8 +741,8 @@ function renderQuestion(q, unit) {
         q.word?.word_type ? h('span', { class: 'tag' }, q.word.word_type) : null),
       h('span', { class: 'muted small' }, [q.difficulty_level || q.word?.level, label].filter(Boolean).join(' · '))),
     body, keys,
-    h('div', { class: 'row' }, checkBtn, h('button', { class: 'btn ghost', onclick: leaveSession }, 'Exit')),
-    feedback));
+    h('div', { class: 'row' }, checkBtn, h('button', { class: 'btn ghost', onclick: leaveSession }, 'Exit'), note.button),
+    note.panel, feedback));
   ex.focus?.();
 }
 
@@ -756,6 +761,7 @@ function renderFeedback(q, unit, result, overrule) {
     mine,
     q.content?.translation ? h('p', { class: 'translation' }, textWithBreaks(q.content.translation)) : null,
     q.explanation_markdown ? h('div', { class: 'explanation', html: md(q.explanation_markdown) }) : null,
+    notesShown(q),
   ];
   if (session.mode === 'practice') {
     return h('div', { class: 'feedback' }, common,
@@ -1330,9 +1336,165 @@ function renderPrivateSettings() {
     msg);
 }
 
+/* ---------- notebook ---------- */
+// Personal notes (tips, rules, examples). Written from any card during a review (📝 Note or key N) or on the
+// Notizbuch page; stored in the synced store, so every device has them. A note written on a card is linked to
+// it: it shows up again after you check that card, and the notebook can practise the card.
+const nb = { query: '', tag: null, draft: '', editing: null, editText: '' }; // page state, kept across re-renders
+const noteList = () => liveNotes(store);
+const notesOf = (q) => noteList().filter((n) => n.q === q.key);
+const secOfQ = (q) => SECTIONS[q.word || q.section === 'vocab' ? 'vocab' : 'grammar'];
+const findQuestion = (key) => questions.find((q) => q.key === key) || words.find((w) => w.key === key) || null;
+function sourceOf(q) {
+  if (q.word) return `${decks.find((d) => d.id === q.deck)?.title || 'Wortschatz'} · ${q.word.german}`;
+  return [lessons.find((l) => l.id === q.lesson)?.title, q.question_id].filter(Boolean).join(' · ');
+}
+function putNote(n) { store.notes = { ...store.notes, [n.id]: n }; save(); }
+function noteText(text) { // plain text with line breaks; #tags become links that filter the notebook
+  return text.split(/((?:^|\s)#[\p{L}\p{N}_-]+)/u).map((part) => {
+    const m = part.match(/^(\s?)#([\p{L}\p{N}_-]+)$/u);
+    return m ? [m[1], h('a', { class: 'hashtag', href: '#notizen', onclick: (e) => { e.preventDefault(); nb.tag = m[2].toLowerCase(); nb.query = ''; go('#notizen'); } }, `#${m[2]}`)] : part;
+  });
+}
+function noteEditor({ value = '', placeholder, onSave, onCancel, saveLabel = 'Save', extra = null }) {
+  const ta = h('textarea', { class: 'note-input', rows: 3, maxlength: NOTE_MAX, placeholder, 'aria-label': 'Note', lang: 'de' });
+  ta.value = value;
+  const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(400, ta.scrollHeight + 2)}px`; };
+  ta.addEventListener('input', fit);
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (ta.value.trim()) onSave(ta.value); }
+    else if (e.key === 'Escape' && onCancel) { e.preventDefault(); onCancel(); }
+  });
+  const el = h('div', { class: 'note-editor' }, ta,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', type: 'button', onclick: () => { if (ta.value.trim()) onSave(ta.value); } }, saveLabel),
+      onCancel ? h('button', { class: 'btn ghost', type: 'button', onclick: onCancel }, 'Cancel') : null,
+      extra,
+      h('span', { class: 'muted small' }, 'Ctrl+Enter saves · #tags group notes')));
+  requestAnimationFrame(fit);
+  return { el, ta };
+}
+// The 📝 button and panel under a card.
+function noteBox(q) {
+  const button = h('button', { class: 'btn ghost note-btn', type: 'button', title: 'Write a note to your notebook (key N)', onclick: () => open() });
+  const panel = h('div', { class: 'note-panel', hidden: true });
+  const label = () => { const n = notesOf(q).length; put(button, '📝 Note', n ? ` (${n})` : ''); };
+  let back = null;
+  function close(msg) {
+    panel.hidden = !msg;
+    put(panel, msg ? h('p', { class: 'muted small saved' }, msg, ' ', h('a', { href: '#notizen' }, 'Open notebook')) : null);
+    label();
+    (back && document.contains(back) && !back.disabled ? back : document.querySelector('.feedback .rate.suggested, .feedback .next-btn'))?.focus();
+  }
+  function open() {
+    if (!panel.hidden && panel.querySelector('textarea')) return panel.querySelector('textarea').focus();
+    back = document.activeElement;
+    const expl = q.explanation_markdown?.replace(/\*\*?/g, '').trim();
+    const ed = noteEditor({
+      placeholder: 'A tip, rule or example you want to keep…',
+      onSave: (text) => { putNote(makeNote(text, { q: q.key, src: sourceOf(q) })); close('✓ Saved to your notebook.'); },
+      onCancel: () => close(),
+      extra: expl && current?.phase !== 'answer' ? h('button', { class: 'btn tiny', type: 'button', title: 'Copy this card’s explanation into the note', onclick: () => {
+        ed.ta.value = ed.ta.value.trim() ? `${ed.ta.value.trim()}\n${expl}` : expl; ed.ta.dispatchEvent(new Event('input')); ed.ta.focus();
+      } }, '+ explanation') : null,
+    });
+    put(panel, ed.el); panel.hidden = false; ed.ta.focus();
+  }
+  label();
+  return { button, panel, open };
+}
+// After checking: your own notes on this card come back.
+function notesShown(q) {
+  const mine = notesOf(q);
+  if (!mine.length) return null;
+  return h('div', { class: 'my-notes' }, h('b', {}, '📝 Your note', mine.length > 1 ? 's' : ''),
+    mine.map((n) => h('div', { class: 'note-text', lang: 'de' }, noteText(n.text))));
+}
+function notebookTile() {
+  const list = noteList();
+  return h('a', { class: 'tile', href: '#notizen' },
+    h('span', { class: 'tile-title' }, 'Notizbuch'),
+    h('span', { class: 'muted small' }, 'Your own tips and notes'),
+    h('span', { class: `tile-count${list.length ? ' has' : ''}` }, list.length ? `${list.length} note${list.length > 1 ? 's' : ''}` : 'No notes yet'),
+    h('span', { class: 'muted small note-peek' }, list[0] ? list[0].text.split('\n')[0].slice(0, 70) : 'Tap 📝 Note on any card'));
+}
+function renderNotebook() {
+  view = 'notebook'; session = null; current = null;
+  meta.textContent = '';
+  const all = noteList();
+  const tags = new Map();
+  for (const n of all) for (const t of noteTags(n.text)) tags.set(t, (tags.get(t) || 0) + 1);
+  if (nb.tag && !tags.has(nb.tag)) nb.tag = null;
+  const q = canon(nb.query);
+  const shown = all.filter((n) => (!nb.tag || noteTags(n.text).includes(nb.tag)) && (!q || canon(`${n.text} ${n.src || ''}`).includes(q)));
+  const listEl = h('div', { class: 'note-list' });
+  const draw = () => put(listEl, shown.length ? shown.map(noteItem) : h('p', { class: 'muted' }, all.length ? 'No note matches.' : 'No notes yet. Write one above, or tap 📝 Note on any card during a review.'));
+  const search = h('input', { type: 'search', class: 'note-search', placeholder: 'Search notes…', value: nb.query, 'aria-label': 'Search notes', oninput: (e) => {
+    nb.query = e.target.value; const pos = e.target.selectionStart; renderNotebook();
+    const s2 = app.querySelector('.note-search'); s2.focus(); s2.setSelectionRange(pos, pos);
+  } });
+  const adder = noteEditor({ value: nb.draft, placeholder: 'New note – a tip, a rule, an example sentence… (#tags group notes)', saveLabel: 'Add note',
+    onSave: (text) => { putNote(makeNote(text, { src: 'Notizbuch' })); nb.draft = ''; renderNotebook(); } });
+  adder.ta.addEventListener('input', () => { nb.draft = adder.ta.value; });
+  const linked = [...new Set(shown.map((n) => n.q).filter(Boolean))].map(findQuestion).filter(Boolean);
+  const msg = h('span', { class: 'muted small' });
+  draw();
+  put(app,
+    h('p', { class: 'crumb' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); go(''); } }, '← Start')),
+    h('section', { class: 'card notebook' },
+      h('h1', {}, 'Notizbuch'),
+      h('p', { class: 'muted' }, 'Your own tips, rules and examples. Notes you write on a card come back after you check that card. They sync with your progress.'),
+      adder.el),
+    h('section', { class: 'card notebook' },
+      h('div', { class: 'row' }, search,
+        h('span', { class: 'muted small' }, `${shown.length} of ${all.length}`)),
+      tags.size ? h('div', { class: 'note-tags' },
+        h('button', { class: `chip small${nb.tag ? '' : ' on'}`, type: 'button', onclick: () => { nb.tag = null; renderNotebook(); } }, 'All'),
+        [...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => h('button', { class: `chip small${nb.tag === t ? ' on' : ''}`, type: 'button', 'aria-pressed': String(nb.tag === t),
+          onclick: () => { nb.tag = nb.tag === t ? null : t; renderNotebook(); } }, `#${t} `, h('span', { class: 'muted' }, n)))) : null,
+      listEl,
+      all.length ? h('div', { class: 'row' },
+        linked.length ? h('button', { class: 'btn', onclick: () => {
+          const qs = shuffled(linked);
+          beginSession({ sec: secOfQ(qs[0]), mode: 'practice', title: 'Notizbuch', queue: qs, total: qs.length });
+        } }, `Practise these cards (${linked.length})`) : null,
+        h('button', { class: 'btn', onclick: async () => {
+          try { await navigator.clipboard.writeText(notesMarkdown(shown)); msg.textContent = 'Copied as Markdown.'; } catch { msg.textContent = 'Copy failed – use Download.'; }
+        } }, 'Copy'),
+        h('button', { class: 'btn', onclick: () => {
+          const a = h('a', { href: URL.createObjectURL(new Blob([notesMarkdown(shown)], { type: 'text/markdown' })), download: `notizbuch-${today()}.md` });
+          document.body.append(a); a.click(); a.remove();
+        } }, 'Download .md'), msg) : null));
+}
+function noteItem(n) {
+  const card = n.q ? findQuestion(n.q) : null;
+  if (nb.editing === n.id) {
+    const ed = noteEditor({ value: nb.editText || n.text,
+      onSave: (text) => { putNote(editNote(n, text)); nb.editing = null; renderNotebook(); },
+      onCancel: () => { nb.editing = null; renderNotebook(); } });
+    ed.ta.addEventListener('input', () => { nb.editText = ed.ta.value; });
+    requestAnimationFrame(() => ed.ta.focus());
+    return h('article', { class: 'note' }, ed.el);
+  }
+  return h('article', { class: 'note' },
+    h('div', { class: 'note-text', lang: 'de' }, noteText(n.text)),
+    h('div', { class: 'note-meta muted small' },
+      h('span', {}, new Date(n.t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), n.src && n.src !== 'Notizbuch' ? ` · ${n.src}` : ''),
+      h('span', { class: 'note-actions' },
+        card ? h('button', { class: 'btn tiny', type: 'button', title: 'Practise the card this note belongs to', onclick: () =>
+          beginSession({ sec: secOfQ(card), mode: 'practice', title: 'Notizbuch', queue: [card], total: 1 }) }, 'Practise card') : null,
+        h('button', { class: 'btn tiny', type: 'button', onclick: () => { nb.editing = n.id; nb.editText = ''; renderNotebook(); } }, 'Edit'),
+        h('button', { class: 'btn tiny ghost', type: 'button', onclick: () => {
+          if (confirm('Delete this note?')) { putNote(deleteNote(n)); renderNotebook(); }
+        } }, 'Delete'))));
+}
+
 /* ---------- keyboard ---------- */
 document.addEventListener('keydown', (e) => {
-  if (!current) return;
+  if (!current || e.target instanceof HTMLTextAreaElement) return;
+  if ((e.key === 'n' || e.key === 'N') && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement) && current.openNote) {
+    e.preventDefault(); return current.openNote();
+  }
   const onButton = e.target instanceof HTMLButtonElement && !e.target.classList.contains('option');
   if (current.phase === 'answer' && current.pick && /^[1-9]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) {
     e.preventDefault(); current.pick(Number(e.key) - 1);

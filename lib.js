@@ -259,6 +259,7 @@ export function defaultStore() {
     lineSteps: {}, // dialogue lines still being learned: 'd:<dialogue>/<lineId>' → { s: step 0–3, t: ms }
     xpDays: {},    // totals for days whose logs were trimmed: 'YYYY-MM-DD' → { xp, n, ok }
     badges: {},    // earned for good: badge id (also 'node:<id>', 'level:<id>') → ISO date
+    notes: {},     // notebook: id → { id, text, t: created ISO, u: last change ms, q?: question key, src?: where it was written, del?: true }
     settings: { newPerDay: 10, newWordsPerDay: 15, retention: 0.9, disabledLessons: [], dailyGoal: 50, unlocked: [] }, settingsUpdatedAt: 0,
   };
 }
@@ -290,6 +291,7 @@ export function mergeStores(a, b) {
     for (const [d, n] of Object.entries(src.newByDay)) out.newByDay[d] = Math.max(out.newByDay[d] || 0, n);
     for (const [k, t] of Object.entries(src.lastShown)) out.lastShown[k] = Math.max(out.lastShown[k] || 0, t);
     for (const [k, v] of Object.entries(src.lineSteps || {})) if (!out.lineSteps[k] || v.t > out.lineSteps[k].t) out.lineSteps[k] = v;
+    for (const [k, v] of Object.entries(src.notes || {})) if (!out.notes[k] || (v.u || 0) > (out.notes[k].u || 0)) out.notes[k] = v;
   }
   out.logs = [...logs.values()].filter((l) => !out.xpDays[localDay(l.t)]).sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0));
   trimLogs(out);
@@ -298,6 +300,26 @@ export function mergeStores(a, b) {
   out.settingsUpdatedAt = Math.max(a.settingsUpdatedAt || 0, b.settingsUpdatedAt || 0);
   for (const k of Object.keys(out.lineSteps)) if (out.cards[k]) delete out.lineSteps[k]; // learned on either device
   return out;
+}
+
+/* ---------- notebook ---------- */
+// Personal notes, synced with the progress. Each edit bumps `u`, so the newer version wins when two devices
+// merge; a deleted note stays as an empty tombstone ({ del: true }) so a sync can't bring it back.
+export const NOTE_MAX = 5000;
+export function noteTags(text = '') {
+  return [...new Set([...text.matchAll(/(^|\s)#([\p{L}\p{N}_-]+)/gu)].map((m) => m[2].toLowerCase()))];
+}
+export function liveNotes(store) {
+  return Object.values(store.notes || {}).filter((n) => !n.del).sort((a, b) => (a.t < b.t ? 1 : a.t > b.t ? -1 : 0));
+}
+export function makeNote(text, extra = {}, now = Date.now(), rand = Math.random) {
+  const id = `n${now.toString(36)}${Math.floor(rand() * 1e6).toString(36)}`;
+  return { id, text: String(text).trim().slice(0, NOTE_MAX), t: new Date(now).toISOString(), u: now, ...extra };
+}
+export const editNote = (n, text, now = Date.now()) => ({ ...n, text: String(text).trim().slice(0, NOTE_MAX), u: Math.max(now, (n.u || 0) + 1) });
+export const deleteNote = (n, now = Date.now()) => ({ id: n.id, t: n.t, u: Math.max(now, (n.u || 0) + 1), del: true });
+export function notesMarkdown(notes) {
+  return notes.map((n) => `## ${n.t.slice(0, 10)}${n.src ? ` · ${n.src}` : ''}\n\n${n.text}\n`).join('\n');
 }
 
 /* ---------- dialogues ---------- */

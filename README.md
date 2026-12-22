@@ -141,6 +141,20 @@ The Grammatik page (and the Wortschatz page) can show a **roadmap**: levels (B2 
 - **Badges** are listed on the start page.
 - Everything is worked out from the synced progress, so it is the same on every device. When old logs are trimmed, their daily totals are kept (`xpDays`).
 
+## Notebook (Notizbuch)
+
+Personal notes: tips, rules and example sentences you want to keep. They are stored in the progress store
+(`notes`), so they sync between devices with the rest of your progress and are part of Export progress.
+
+- **On a card:** press **📝 Note** (or the key **N**) at any point in a review or practice. A note written
+  there is linked to the card: it is shown again every time you check that card. After checking,
+  **+ explanation** copies the card's explanation into the note. Ctrl+Enter saves, Esc cancels.
+- **Notizbuch page** (`#notizen`, a tile on the start page): add free notes, search, filter by `#tag`
+  (any `#word` in a note), edit, delete, practise the card a note belongs to (or all of them), copy or
+  download as Markdown.
+- Sync: each edit stamps the note, and the newer version wins. A deleted note keeps an empty marker so
+  another device can't bring it back.
+
 ## Keyboard
 
 Everything works without a mouse:
@@ -149,6 +163,7 @@ Everything works without a mouse:
 - **Choice cards:** Tab or the arrow keys move between options, and number keys 1–9 pick one directly. Enter picks the focused option and checks. When several answers are right, Space or Enter toggles an option; then Tab to Check and press Enter.
 - **Build the sentence:** Enter or Space on a piece moves it; focus stays on the pieces, then moves to Check.
 - **After checking:** Enter goes on (Next, or the suggested rating); keys 1–4 choose a rating.
+- **N** opens a note on the current card (see Notebook).
 
 ## Sync
 
