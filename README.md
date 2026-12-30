@@ -161,6 +161,16 @@ Personal notes: tips, rules and example sentences you want to keep. They are sto
 - Sync: each edit stamps the note, and the newer version wins. A deleted note keeps an empty marker so
   another device can't bring it back.
 
+## Design
+
+Bauhaus / Braun look, light and dark. `bauhaus-tokens.css` holds the colour, type and radius tokens (`:root` for light,
+`[data-theme="dark"]` and `prefers-color-scheme` for dark) plus `.bauhaus-dot-grid` and `.bauhaus-key`. `bauhaus.js`
+draws the line icons, the XP dial, the 17 badge emblems and hardware keys as SVG/DOM; `styles.css` styles the
+components on top of the tokens. Colour only marks function: blue = Grammatik / primary / progress, yellow =
+Wortschatz / stars, red = Dialoge / streak / wrong, charcoal = Notizbuch, green = right. Small text uses the
+`--*-text` variants, which meet WCAG AA in both themes. The header switch stores the theme per device
+(`grammatik-trainer.theme` in localStorage, not synced); without a choice the system setting applies.
+
 ## Keyboard
 
 Everything works without a mouse:

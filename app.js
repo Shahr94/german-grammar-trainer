@@ -9,6 +9,7 @@ import {
   OWN_RULE, GAP_MAX_WORDS, selectable, noteTokens, gapsFromSelection, cardQuestion,
 } from './lib.js';
 import { initDialogues } from './dialogue.js';
+import { icon, xpDial, emblem, hardwareKey } from './bauhaus.js';
 
 const STORE_KEY = 'grammatik-trainer.v1';
 const SYNC_KEY = 'grammatik-trainer.sync';
@@ -201,6 +202,7 @@ function route() {
   const isDlg = h0 === '#dialoge';
   if (location.hash.includes('/')) history.replaceState(null, '', sec ? sec.hash : isDlg || h0 === '#notizen' ? h0 : location.pathname);
   current = null;
+  markNav();
   if (isDlg) return dlg.renderHome();
   if (h0 === '#notizen') return renderNotebook();
   sec ? renderSectionHome(sec) : renderStart();
@@ -217,38 +219,113 @@ function leaveSession() {
 window.addEventListener('hashchange', route);
 
 /* ---------- start page ---------- */
+// Numbered section header: "05 • ROADMAP" with an optional control on the right.
+const secHead = (num, title, ...right) => h('div', { class: 'sec-head' },
+  h('h2', {}, h('span', { class: 'sec-num' }, num), ' • ', title), right.length ? h('span', { class: 'sec-right' }, right) : null);
+const svgEl = (html, cls = 'svg-wrap') => h('span', { class: cls, html });
+function greeting() {
+  const hr = new Date().getHours();
+  return hr < 11 ? 'Guten Morgen!' : hr < 18 ? 'Guten Tag!' : 'Guten Abend!';
+}
 function renderStart() {
   view = 'start'; session = null; current = null;
   meta.textContent = '';
   put(app,
-    h('section', { class: 'card' },
-      h('h1', {}, 'Guten Tag!'),
-      playerStrip(),
-      h('p', { class: 'muted' }, 'What do you want to practise?'),
-      h('div', { class: 'tiles' }, Object.values(SECTIONS).map(sectionTile), dialogueTile(), notebookTile())),
-    renderStudyTime(),
+    h('div', { class: 'greet' },
+      h('h1', {}, greeting()),
+      h('p', {}, new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))),
+    telemetry(),
+    continueBar(),
+    h('div', { class: 'tiles' }, Object.values(SECTIONS).map(sectionTile), dialogueTile(), notebookTile()),
+    roadmapPreview(),
     renderBadges(),
-    renderSettings());
+    renderStudyTime(),
+    h('section', { class: 'dash-block' }, secHead('08', 'Settings'), renderSettings()));
+}
+// Daily goal dial | streak readout.
+function telemetry() {
+  const act = dailyActivity(store);
+  const s = streakInfo(act, goal(), today());
+  const left = Math.max(0, goal() - s.todayXp);
+  return h('section', { class: 'card telemetry' },
+    h('div', { class: 'tm-dial' }, svgEl(xpDial(s.todayXp, goal())),
+      h('span', { class: 'tm-caption' }, s.todayMet ? 'Today’s goal reached' : `${fmtNum(left)} XP to today’s goal`)),
+    h('div', { class: `tm-streak${s.todayMet ? ' lit' : ''}`, title: `Best streak: ${s.best} day(s). A day counts when you reach your daily goal.` },
+      svgEl(icon('flame', { size: 30 }), 'tm-flame'),
+      h('b', { class: 'tm-big' }, `${s.current}-day streak`),
+      h('span', {}, s.todayMet ? 'today done' : 'reach your goal to keep it'),
+      h('dl', { class: 'tm-stats' },
+        h('div', {}, h('dt', {}, 'Best'), h('dd', {}, `${s.best} days`)),
+        h('div', {}, h('dt', {}, 'XP total'), h('dd', {}, fmtNum(totalXp(act, store.badges)))))));
+}
+// One big entry point: the first section with cards waiting.
+function continueBar() {
+  const sec = Object.values(SECTIONS).find((x) => sectionStats(x).canStart);
+  const dlgDue = dlg.stats().due;
+  if (!sec && !dlgDue) {
+    const next = Object.values(SECTIONS).map((x) => sectionStats(x).upcoming).filter(Boolean).sort((x, y) => x - y)[0];
+    return h('div', { class: 'continue idle' },
+      h('span', { class: 'c-text' }, h('b', {}, 'All done for now'), h('span', {}, next ? `Next review in ${formatInterval(next - Date.now())}` : 'Add lessons to start')),
+      h('span', { class: 'led off', 'aria-hidden': 'true' }));
+  }
+  const st = sec ? sectionStats(sec) : null;
+  const n = st ? st.due + st.fresh : dlgDue;
+  return h('button', { class: 'continue', type: 'button', onclick: () => (sec ? startReview(sec) : go('#dialoge')) },
+    h('span', { class: 'c-text' },
+      h('b', {}, `Continue • ${n} ${n === 1 ? 'card' : 'cards'}`),
+      h('span', {}, sec ? `${sec.title} · ${st.due} due · ${st.fresh} new` : `Dialoge · ${dlgDue} due`)),
+    h('span', { class: 'led', 'aria-hidden': 'true' }));
+}
+// Indexed module card: coloured index tab, line icon, title, counts.
+function moduleTile({ idx, tone, iconName, href, title, sub, count, has, extra = [], share = null }) {
+  return h('a', { class: `tile tone-${tone}`, href },
+    h('span', { class: 'tile-top' }, h('span', { class: 'idx' }, idx), svgEl(icon(iconName, { size: 22 }), 'tile-icon')),
+    h('span', { class: 'tile-title' }, title),
+    h('span', { class: 'muted small' }, sub),
+    h('span', { class: `tile-count${has ? ' has' : ''}` }, count),
+    extra,
+    share != null ? h('span', { class: 'tile-bar' }, h('i', { style: `width:${Math.round(Math.min(1, share) * 100)}%` })) : null);
 }
 function sectionTile(sec) {
   const st = sectionStats(sec);
   const todo = st.due + st.fresh;
-  return h('a', { class: 'tile', href: sec.hash },
-    h('span', { class: 'tile-title' }, sec.title),
-    h('span', { class: 'muted small' }, sec.sub),
-    h('span', { class: `tile-count${todo ? ' has' : ''}` },
-      !st.total ? `No ${sec.item}s yet` : todo ? `${st.due} due · ${st.fresh} new` : 'All done for now'),
-    h('span', { class: 'muted small' }, st.total ? `${st.started}/${st.total} cards started` : ''),
-    roadNodes[sec.id]?.length && roadState(sec.id).current ? h('span', { class: 'muted small' }, `▶ ${roadState(sec.id).current.title}`) : null);
+  const grammar = sec.id === 'grammar';
+  return moduleTile({ idx: grammar ? '01' : '02', tone: grammar ? 'blue' : 'yellow', iconName: grammar ? 'grammar' : 'vocab', href: sec.hash,
+    title: sec.title, sub: sec.sub, has: todo,
+    count: !st.total ? `No ${sec.item}s yet` : todo ? `${st.due} due · ${st.fresh} new` : 'All done for now',
+    extra: [h('span', { class: 'muted small' }, st.total ? `${st.started}/${st.total} cards started` : ''),
+      roadNodes[sec.id]?.length && roadState(sec.id).current ? h('span', { class: 'muted small tile-stop' }, `▸ ${roadState(sec.id).current.title}`) : null],
+    share: st.total ? st.started / st.total : null });
 }
 
 function dialogueTile() {
   const st = dlg.stats();
-  return h('a', { class: 'tile', href: '#dialoge' },
-    h('span', { class: 'tile-title' }, 'Dialoge'),
-    h('span', { class: 'muted small' }, 'Speaking: learn a role'),
-    h('span', { class: `tile-count${st.due ? ' has' : ''}` }, !st.count ? 'No dialogues yet' : st.due ? `${st.due} due` : 'All done for now'),
-    h('span', { class: 'muted small' }, st.count ? `${st.count} dialogue(s)` : ''));
+  return moduleTile({ idx: '03', tone: 'red', iconName: 'dialogue', href: '#dialoge', title: 'Dialoge', sub: 'Speaking: learn a role', has: st.due,
+    count: !st.count ? 'No dialogues yet' : st.due ? `${st.due} due` : 'All done for now',
+    extra: [h('span', { class: 'muted small' }, st.count ? `${st.count} dialogue(s)` : '')] });
+}
+// 05 • Roadmap: the grammar path as a small orthogonal schematic.
+function roadmapPreview() {
+  if (!roadNodes.grammar.length) return null;
+  const st = roadState('grammar');
+  const cur = st.current;
+  const lv = levelNow();
+  const inLevel = cur ? st.nodes.filter((n) => n.level === cur.level) : [];
+  const pos = cur ? inLevel.indexOf(cur) + 1 : 0;
+  const pad = (n) => String(n).padStart(2, '0');
+  const schematic = `<svg class="schematic" viewBox="0 0 300 64" aria-hidden="true">
+    <path class="sch-done" d="M18 44H118V20H174"/>
+    <path class="sch-next" d="M182 20H232V44H282"/>
+    <circle class="sch-passed" cx="18" cy="44" r="8"/><path class="sch-check" d="M14 44.5l3 3 5-6"/>
+    <circle class="sch-cur-ring" cx="178" cy="20" r="11"/><circle class="sch-cur-dot" cx="178" cy="20" r="5"/>
+    <circle class="sch-locked" cx="282" cy="44" r="7"/></svg>`;
+  return h('a', { class: 'card preview', href: '#grammatik' },
+    secHead('05', 'Roadmap', h('span', { class: 'pill' }, 'Open map →')),
+    h('div', { class: 'bauhaus-dot-grid preview-grid', html: schematic }),
+    cur ? h('div', { class: 'preview-meta' },
+      h('span', { class: 'mono' }, `Level ${cur.level} • Stop ${pad(pos)} of ${pad(inLevel.length)}`),
+      h('span', {}, h('b', {}, cur.title), ` • ${cur.learned} of ${cur.total} cards`))
+      : h('div', { class: 'preview-meta' }, h('span', { class: 'mono' }, lv ? `Level ${lv.id} • ${lv.passed}/${lv.stops + lv.soon} stops` : ''), h('span', {}, 'Every stop with content is passed.')));
 }
 
 /* ---------- study clock ---------- */
@@ -268,7 +345,7 @@ function clockTick() {
   if (!store) return;
   const total = (dailyActivity(store)[today()]?.ms || 0) + clock.pending;
   const s = Math.floor(total / 1000);
-  clockEl.textContent = `⏱ ${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}:` : ''}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
+  clockEl.innerHTML = `${icon('clock', { size: 14 })}<span>${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}:` : ''}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}</span>`;
   clockEl.classList.toggle('running', active);
   clockEl.title = active ? 'Study time today – running' : studying() ? 'Study time today – paused (no input for 2 min or page hidden)' : 'Study time today';
 }
@@ -292,20 +369,6 @@ function levelNow() {
   if (!levels.length) return null;
   return levels.find((l) => l.id === st.current?.level) || levels.find((l) => !l.done) || levels[levels.length - 1];
 }
-function playerStrip() {
-  const act = dailyActivity(store);
-  const s = streakInfo(act, goal(), today());
-  const lv = levelNow();
-  return h('div', { class: 'player' },
-    h('div', { class: `p-box p-streak${s.todayMet ? ' lit' : ''}`, title: `Best streak: ${s.best} day(s). A day counts when you reach your daily goal.` },
-      h('b', {}, `🔥 ${s.current}`), h('span', {}, s.todayMet ? 'day streak · today done' : 'day streak')),
-    h('div', { class: 'p-box p-goal' },
-      h('div', { class: 'p-row' }, h('span', {}, 'Daily goal'), h('b', {}, `${fmtNum(s.todayXp)} / ${goal()} XP`)),
-      bar(s.todayXp / goal(), s.todayMet ? 'done' : '')),
-    lv ? h('a', { class: 'p-box p-level', href: '#grammatik', title: 'Your roadmap level' },
-      h('div', { class: 'p-row' }, h('b', {}, lv.id), h('span', {}, `${lv.passed}/${lv.stops + lv.soon} stops`)), bar(lv.passed / (lv.stops + lv.soon))) : null,
-    h('div', { class: 'p-box p-xp' }, h('b', {}, `⚡ ${fmtNum(totalXp(act, store.badges))}`), h('span', {}, 'XP total')));
-}
 // Study time per day for the last 14 days (bars), with today highlighted.
 function renderStudyTime() {
   const act = dailyActivity(store);
@@ -321,8 +384,7 @@ function renderStudyTime() {
   const top = Math.max(30 * 60000, ...days.map((d) => d.ms));
   const wd = (d) => d.toLocaleDateString(undefined, { weekday: 'short' });
   const label = (d) => `${d.date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}: ${fmtDuration(d.ms)}`;
-  return h('section', { class: 'card study' },
-    h('h2', {}, 'Study time'),
+  return h('section', { class: 'dash-block study' }, secHead('07', 'Study time'), h('div', { class: 'card' },
     h('p', { class: 'study-sum' },
       h('span', {}, h('b', {}, fmtDuration(days[13].ms)), ' today'),
       h('span', {}, h('b', {}, fmtDuration(week)), ' last 7 days'),
@@ -332,18 +394,26 @@ function renderStudyTime() {
         h('span', { class: 'sval' }, i === 13 && d.ms ? fmtDuration(d.ms) : ''),
         h('i', { style: `height:${d.ms ? Math.max(3, Math.round((d.ms / top) * 100)) : 0}%` }),
         h('span', { class: 'sday' }, i === 13 ? 'today' : wd(d.date))))),
-    h('p', { class: 'muted small' }, 'Counted while a card is on screen and you are active. It pauses after 2 minutes without input or when the app is in the background. The clock at the top shows today’s total.'));
+    h('p', { class: 'muted small' }, 'Counted while a card is on screen and you are active. It pauses after 2 minutes without input or when the app is in the background. The clock at the top shows today’s total.')));
 }
 function renderBadges() {
-  const got = BADGES.filter((b) => store.badges[b.id]);
-  return h('section', { class: 'card' },
-    h('details', { open: openPanels.has('badges'), ontoggle: (e) => { e.target.open ? openPanels.add('badges') : openPanels.delete('badges'); } },
-      h('summary', {}, h('b', {}, 'Badges '), h('span', { class: 'muted' }, `${got.length}/${BADGES.length} `), got.slice(-8).map((b) => b.icon).join(' ')),
+  const got = BADGES.filter((b) => store.badges[b.id]).sort((x, y) => store.badges[y.id].localeCompare(store.badges[x.id]));
+  const locked = BADGES.filter((b) => !store.badges[b.id]);
+  const strip = [...got, ...locked].slice(0, 5);
+  const rest = BADGES.length - strip.length;
+  return h('section', { class: 'dash-block badges-block' },
+    secHead('06', 'Badges', h('span', { class: 'mono' }, `${got.length} of ${BADGES.length}`)),
+    h('div', { class: 'badge-strip' },
+      strip.map((b) => svgEl(emblem(b.id, !!store.badges[b.id], { label: `${b.title}${store.badges[b.id] ? '' : ' (locked)'}` }), 'strip-item')),
+      rest > 0 ? h('span', { class: 'strip-more mono' }, `+${rest}`) : null),
+    h('details', { class: 'badge-all', open: openPanels.has('badges'), ontoggle: (e) => { e.target.open ? openPanels.add('badges') : openPanels.delete('badges'); } },
+      h('summary', {}, 'All badges'),
       h('div', { class: 'badges' }, BADGES.map((b) => {
         const t = store.badges[b.id];
         return h('div', { class: `badge${t ? ' got' : ''}`, title: b.desc },
-          h('span', { class: 'b-icon' }, t ? b.icon : '🔒'), h('b', {}, b.title),
-          h('span', { class: 'muted small' }, t ? `${b.desc} · ${new Date(t).toLocaleDateString()}` : b.desc));
+          svgEl(emblem(b.id, !!t), 'b-icon'),
+          h('div', { class: 'b-text' }, h('b', {}, b.title),
+            h('span', { class: 'muted small' }, t ? `${b.desc} · ${new Date(t).toLocaleDateString()}` : b.desc)));
       }))));
 }
 // Grants badges, passed stops and finished levels; shows a toast for each new one. Runs on every save.
@@ -397,7 +467,7 @@ function showToasts(list) {
 }
 
 /* ---------- roadmap ---------- */
-const STATUS_ICON = { passed: '✓', open: '▶', locked: '🔒', soon: '⏳' };
+const STATUS_LABEL = { passed: 'passed', open: 'open', locked: 'locked', soon: 'coming soon' };
 const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 function startNodePractice(sec, n) {
   const qs = questions.filter((q) => n.lessons.includes(q.lesson) && q.section === sec.id);
@@ -408,41 +478,52 @@ function renderRoadmap(sec) {
   const st = roadState(sec.id);
   const levels = levelSummary(st);
   const cur = st.current;
+  const need = (n) => Math.ceil(PASS_SHARE * n.total);
   const nodeRow = (n) => h('li', { class: `node ${n.status}${n === cur ? ' current' : ''}` },
-    h('span', { class: 'n-icon', 'aria-label': n.status }, STATUS_ICON[n.status]),
+    h('span', { class: 'n-mark', role: 'img', 'aria-label': n === cur ? 'current stop' : STATUS_LABEL[n.status],
+      html: n.status === 'passed' ? icon('check', { size: 12 }) : n.status === 'locked' ? icon('lock', { size: 11 }) : '' }),
     h('span', { class: 'n-title' }, n.title,
+      n === cur ? h('span', { class: 'n-here' }, 'You are here') : null,
       n.status === 'soon' ? h('span', { class: 'muted small' }, ' · coming soon') : null),
-    h('span', { class: 'n-meta muted small' },
+    h('span', { class: 'n-meta small' },
       n.status === 'passed' ? h('span', { class: 'stars', title: '★ passed · ★★ all learned and stable for a week · ★★★ stable for a month' }, starText(n.stars))
-        : n.total ? `${n.learned}/${n.total} learned` : ''),
+        : n.total ? h('span', { class: 'mono' }, `${n.learned}/${n.total}`) : ''),
     n.status === 'open' || n.status === 'passed' ? h('button', { class: 'btn tiny', onclick: () => startNodePractice(sec, n) }, 'Practise')
       : n.status === 'locked' ? h('button', { class: 'btn tiny ghost', onclick: () => {
         if (!confirm(`Unlock “${n.title}” now? New cards will then also come from this stop.`)) return;
         changeSettings({ unlocked: [...(store.settings.unlocked || []), n.id] }); rerender();
       } }, 'Unlock') : h('span'));
   return h('section', { class: 'card roadmap' },
-    h('h2', {}, 'Roadmap'),
+    h('div', { class: 'road-head' }, h('h2', {}, 'Roadmap'), h('span', { class: 'mono muted' }, sec.title)),
+    h('div', { class: 'seg', role: 'list', 'aria-label': 'Levels' }, levels.map((lv) => h('div', {
+      class: `seg-item${lv.done ? ' done' : ''}${lv.id === cur?.level ? ' now' : ''}`, role: 'listitem', 'aria-current': lv.id === cur?.level ? 'step' : null },
+      h('b', {}, lv.title), h('span', { class: 'mono' }, `${lv.passed}/${lv.stops + lv.soon}`)))),
     h('p', { class: 'muted small' }, `New cards come from your current stop. A stop is passed when you’ve learned ${Math.round(PASS_SHARE * 100)}% of its cards; then the next one opens. You can still practise any open stop, or unlock a stop early.`),
-    h('div', { class: 'levels' }, levels.map((lv) => h('div', { class: `lv${lv.done ? ' done' : ''}${lv.id === cur?.level ? ' now' : ''}` },
-      h('div', { class: 'p-row' }, h('b', {}, `${lv.done ? '🏆 ' : ''}${lv.title}`), h('span', { class: 'muted small' }, `${lv.passed}/${lv.stops + lv.soon} stops`)),
-      bar(lv.passed / (lv.stops + lv.soon || 1), lv.done ? 'done' : '')))),
     cur ? h('div', { class: 'now-box' },
-      h('div', {}, h('span', { class: 'muted small' }, `Current stop · ${cur.levelTitle} · ${cur.group}`), h('b', {}, cur.title),
-        bar(cur.total ? cur.learned / (Math.ceil(PASS_SHARE * cur.total)) : 0),
-        h('span', { class: 'muted small' }, `${cur.learned} of ${Math.ceil(PASS_SHARE * cur.total)} cards learned to pass · ${cur.total - cur.started} not started yet`)),
+      h('span', { class: 'bullseye', 'aria-hidden': 'true' }),
+      h('div', {}, h('span', { class: 'mono small muted' }, `Current stop · ${cur.levelTitle} · ${cur.group}`), h('b', {}, cur.title),
+        bar(cur.total ? cur.learned / need(cur) : 0),
+        h('span', { class: 'small muted' }, h('span', { class: 'mono' }, `${cur.learned} of ${need(cur)}`), ` cards learned to pass · ${cur.total - cur.started} not started yet`)),
       h('button', { class: 'btn primary', onclick: () => startReview(sec) }, 'Continue'))
-      : h('p', { class: 'muted' }, st.nodes.some((n) => n.status === 'locked') ? '' : 'Every stop with content is passed. 🎉'),
-    levels.map((lv) => {
+      : h('p', { class: 'muted' }, st.nodes.some((n) => n.status === 'locked') ? '' : 'Every stop with content is passed.'),
+    levels.map((lv, li) => {
       const id = `lv-${sec.id}-${lv.id}`;
       const open = openPanels.has(id) || (!openPanels.has(`${id}-closed`) && lv.id === cur?.level);
       const groups = [...new Set(st.nodes.filter((n) => n.level === lv.id).map((n) => n.group))];
+      const next = levels[li + 1];
       return h('details', { class: 'lv-list', open, ontoggle: (e) => {
         openPanels.delete(id); openPanels.delete(`${id}-closed`);
         openPanels.add(e.target.open ? id : `${id}-closed`);
       } },
         h('summary', {}, h('b', {}, lv.title), h('span', { class: 'muted small' }, ` · ${lv.passed}/${lv.stops + lv.soon} stops passed${lv.soon ? ` · ${lv.soon} not added yet` : ''}`)),
-        groups.map((g) => h('div', { class: 'grp' }, h('h3', {}, g || lv.title),
-          h('ol', { class: 'path' }, st.nodes.filter((n) => n.level === lv.id && n.group === g).map(nodeRow)))));
+        h('div', { class: 'track bauhaus-dot-grid' },
+          groups.map((g) => h('div', { class: 'grp' }, h('h3', {}, h('span', {}, g || lv.title)),
+            h('ol', { class: 'path' }, st.nodes.filter((n) => n.level === lv.id && n.group === g).map(nodeRow)))),
+          h('div', { class: `gate${lv.done ? ' done' : ''}` },
+            svgEl(icon('gate', { size: 22 }), 'gate-icon'),
+            h('div', {}, h('b', {}, `${lv.title} gate`), ' ', h('span', { class: 'mono xp-tag' }, `+${XP.level} XP`),
+              h('p', { class: 'small muted' }, lv.done ? `Complete. ${next ? `${next.title} is next.` : ''}`
+                : `Pass all ${lv.stops + lv.soon} ${lv.title} stops to complete the level${next ? ` and move on to ${next.title}` : ''}.`)))));
     }));
 }
 
@@ -667,11 +748,20 @@ function nextQuestion() {
   if (!unit) return renderDone();
   renderQuestion(pickQuestion(unit, session.lastQ), unit);
 }
+// Session status bar: × exit, progress line, done/total and the session's XP.
+function sessionBar() {
+  const total = session.mode === 'practice' ? session.total
+    : session.done + dueUnits(session.sec).length + Math.min(newLeft(session.sec), unseenUnits(session.sec).length);
+  const share = total ? session.done / total : 0;
+  return h('div', { class: 'session-bar' },
+    h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Exit session', title: 'Exit', onclick: leaveSession, html: icon('close', { size: 20 }) }),
+    h('div', { class: 'sb-track', role: 'progressbar', 'aria-label': 'Session progress', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': session.done },
+      h('i', { style: `width:${Math.round(share * 100)}%` })),
+    h('span', { class: 'mono sb-count' }, `${session.done}/${total}`),
+    h('span', { class: 'mono sb-xp' }, `${session.xp} XP`));
+}
 function updateMeta() {
-  if (!session) return;
-  const xp = session.xp ? ` · ⚡ ${session.xp} XP` : '';
-  if (session.mode === 'practice') meta.textContent = `Practice · ${session.done}/${session.total}${xp}`;
-  else meta.textContent = `${session.done} done · ${dueUnits(session.sec).length + Math.min(newLeft(session.sec), unseenUnits(session.sec).length)} left${xp}`;
+  if (session) meta.textContent = '';
 }
 function renderDone() {
   current = null; view = 'done';
@@ -705,7 +795,7 @@ function renderQuestion(q, unit) {
   const feedback = h('div');
   if (q.content?.context) add(body, h('div', { class: 'context', lang: 'de' }, textWithBreaks(q.content.context)));
   const ex = RENDERERS[q.type](q, body);
-  const checkBtn = h('button', { class: 'btn primary', onclick: () => doCheck() }, 'Check');
+  const checkBtn = h('button', { class: 'btn primary check-btn', onclick: () => doCheck() }, 'Check', h('kbd', {}, 'Enter'));
   const keys = ex.typing ? umlautKeys() : null;
   current = { q, unit, phase: 'answer' };
   const note = noteBox(q);
@@ -740,14 +830,15 @@ function renderQuestion(q, unit) {
 
   const label = session.mode === 'practice' ? `practice: ${session.title}`
     : !cardOf(unit) ? 'new' : unit.kind === 'rule' ? 'review (rule card)' : 'review';
-  put(app, h('section', { class: 'card' },
+  put(app, sessionBar(), h('section', { class: `card study-card tone-${session.sec.id === 'vocab' ? 'yellow' : 'blue'}` },
     h('div', { class: 'ex-head' },
-      h('div', {}, h('span', { class: 'tag type' }, TYPES[q.type] || 'Wortschatz'),
+      h('div', { class: 'ex-meta' }, h('span', { class: 'cat-dot', 'aria-hidden': 'true' }),
+        h('span', { class: 'tag type' }, session.sec.title), h('span', { class: 'tag' }, TYPES[q.type] || 'Wortschatz'),
         q.target_rules.map((r) => h('span', { class: 'tag' }, ruleName(r))),
         q.word?.word_type ? h('span', { class: 'tag' }, q.word.word_type) : null),
       h('span', { class: 'muted small' }, [q.difficulty_level || q.word?.level, label].filter(Boolean).join(' · '))),
     body, keys,
-    h('div', { class: 'row' }, checkBtn, h('button', { class: 'btn ghost', onclick: leaveSession }, 'Exit'), note.button),
+    h('div', { class: 'action-row' }, note.button, checkBtn),
     note.panel, feedback));
   ex.focus?.();
 }
@@ -841,8 +932,8 @@ function textInput(extra = {}) {
   return inp;
 }
 function umlautKeys() {
-  return h('div', { class: 'keys', 'aria-label': 'Special characters' }, ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'].map((ch) => h('button', {
-    type: 'button', tabindex: -1,
+  return h('div', { class: 'keys', 'aria-label': 'Special characters' }, ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'].map((ch) => hardwareKey(h, ch, {
+    tabindex: -1,
     onmousedown: (e) => e.preventDefault(),
     onclick: () => {
       const inp = lastFocused && document.contains(lastFocused) && !lastFocused.disabled ? lastFocused : null;
@@ -853,7 +944,7 @@ function umlautKeys() {
       inp.dispatchEvent(new Event('input'));
       inp.focus();
     },
-  }, ch)));
+  })));
 }
 const allRules = (q, ok) => Object.fromEntries(q.target_rules.map((r) => [r, ok]));
 function shuffled(arr) {
@@ -1382,9 +1473,9 @@ function noteEditor({ value = '', placeholder, onSave, onCancel, saveLabel = 'Sa
 }
 // The 📝 button and panel under a card.
 function noteBox(q) {
-  const button = h('button', { class: 'btn ghost note-btn', type: 'button', title: 'Write a note to your notebook (key N)', onclick: () => open() });
+  const button = h('button', { class: 'btn note-btn', type: 'button', title: 'Write a note to your notebook (key N)', onclick: () => open() });
   const panel = h('div', { class: 'note-panel', hidden: true });
-  const label = () => { const n = notesOf(q).length; put(button, '📝 Note', n ? ` (${n})` : ''); };
+  const label = () => { const n = notesOf(q).length; put(button, svgEl(icon('note', { size: 16 })), 'Note', n ? ` (${n})` : ''); };
   let back = null;
   function close(msg) {
     panel.hidden = !msg;
@@ -1483,11 +1574,10 @@ function cardEditor(n) {
 }
 function notebookTile() {
   const list = noteList();
-  return h('a', { class: 'tile', href: '#notizen' },
-    h('span', { class: 'tile-title' }, 'Notizbuch'),
-    h('span', { class: 'muted small' }, 'Your own tips and notes'),
-    h('span', { class: `tile-count${list.length ? ' has' : ''}` }, list.length ? `${list.length} note${list.length > 1 ? 's' : ''}` : 'No notes yet'),
-    h('span', { class: 'muted small note-peek' }, list[0] ? list[0].text.split('\n')[0].slice(0, 70) : 'Tap 📝 Note on any card'));
+  const cards = list.filter((n) => n.card).length;
+  return moduleTile({ idx: '04', tone: 'charcoal', iconName: 'notebook', href: '#notizen', title: 'Notizbuch', sub: 'Your own tips and notes', has: list.length,
+    count: list.length ? `${list.length} note${list.length > 1 ? 's' : ''}${cards ? ` · ${cards} card${cards > 1 ? 's' : ''}` : ''}` : 'No notes yet',
+    extra: [h('span', { class: 'muted small note-peek' }, list[0] ? list[0].text.split('\n')[0].slice(0, 70) : 'Press Note on any card')] });
 }
 function renderNotebook() {
   view = 'notebook'; session = null; current = null;
@@ -1593,6 +1683,30 @@ document.addEventListener('keydown', (e) => {
   }
 });
 document.getElementById('home-link').addEventListener('click', () => go(''));
+document.querySelector('[data-nav=""]').addEventListener('click', (e) => { e.preventDefault(); go(''); });
+// Bottom navigation: marks the section you are in (sessions hide the bar, see styles.css).
+function markNav() {
+  const h0 = location.hash.split('/')[0];
+  for (const a of document.querySelectorAll('[data-nav]')) {
+    if (a.dataset.nav === h0) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+}
+const NAV_ICONS = { '': 'home', '#grammatik': 'grammar', '#wortschatz': 'vocab', '#dialoge': 'dialogue', '#notizen': 'notebook' };
+for (const a of document.querySelectorAll('[data-nav]')) a.insertAdjacentHTML('afterbegin', icon(NAV_ICONS[a.dataset.nav], { size: 20 }));
+addEventListener('hashchange', markNav); addEventListener('popstate', markNav); markNav();
+// Light/dark switch: stored per device (not in the synced store); without a choice the system setting applies.
+const THEME_KEY = 'grammatik-trainer.theme';
+const themeBtn = document.getElementById('theme-switch');
+const isDark = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+const showTheme = () => themeBtn.setAttribute('aria-checked', String(isDark()));
+themeBtn.addEventListener('click', () => {
+  const next = isDark() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
+  showTheme();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', showTheme);
+showTheme();
 
 /* ---------- boot ---------- */
 async function loadJson(path) {

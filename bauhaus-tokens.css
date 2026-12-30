@@ -1,0 +1,88 @@
+/* Bauhaus & Braun design tokens. Light is the default; dark follows the system unless the header toggle
+   chose a theme (data-theme on <html>). Colour is functional only: modules, active states, progress, feedback. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+:root {
+  --bg-canvas: #F3F1EB;
+  --bg-surface: #FAF9F5;
+  --bg-surface-subtle: #ECE9E0;
+  --border-strong: #1A1A1A;     /* active buttons, dial ring, inverted segments */
+  --border-frame: #1A1A1A;      /* card outlines */
+  --border-subtle: #D6D2C7;     /* dividers, grid rules, muted nodes */
+  --text-primary: #161616;
+  --text-secondary: #595751;
+  --text-muted: #8C8980;        /* decoration and large text only: below AA for small text */
+  --text-inverse: #FAF9F5;      /* text on --border-strong fills */
+  --dot-grid: #CBC7BC;
+
+  --bauhaus-blue: #1D4B9E;
+  --bauhaus-yellow: #D99B16;
+  --bauhaus-red: #CC3624;
+  --bauhaus-charcoal: #262624;
+  --semantic-success: #1F6E43;
+  --on-blue: #FFFFFF;
+  --on-yellow: #161616;
+  --on-red: #FFFFFF;
+  --on-charcoal: #FAF9F5;
+  /* text-safe variants (AA on surfaces) for the accents that are too light as text */
+  --yellow-text: #8A5E00;
+  --blue-text: #1D4B9E;
+  --red-text: #B8301F;
+  --success-tint: #E3EFE7;
+  --red-tint: #FBEDEA;
+  --yellow-tint: #F6EBCF;
+  --blue-tint: #E3E9F4;
+  --key-edge: #B9B4A7;
+
+  --font-sans: Inter, "DM Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --r-card: 8px;
+  --r-key: 6px;
+  --r-tag: 4px;
+  --r-pill: 9999px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg-canvas: #121211; --bg-surface: #1B1B19; --bg-surface-subtle: #252522;
+    --border-strong: #E6E3DA; --border-frame: #42413C; --border-subtle: #2C2C28;
+    --text-primary: #F0EDE6; --text-secondary: #A6A298; --text-muted: #6E6B63; --text-inverse: #121211; --dot-grid: #2E2E2A;
+    --bauhaus-blue: #4B7BE5; --bauhaus-yellow: #E8B23A; --bauhaus-red: #E05240; --bauhaus-charcoal: #D8D5CC; --semantic-success: #3FA36C;
+    --on-blue: #121211; --on-yellow: #121211; --on-red: #121211; --on-charcoal: #121211;
+    --yellow-text: #E8B23A; --blue-text: #7398EE; --red-text: #EC7060; --success-tint: #17291F; --red-tint: #2A1714; --yellow-tint: #2F2615; --blue-tint: #1A2440; --key-edge: #0A0A09;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg-canvas: #121211; --bg-surface: #1B1B19; --bg-surface-subtle: #252522;
+  --border-strong: #E6E3DA; --border-frame: #42413C; --border-subtle: #2C2C28;
+  --text-primary: #F0EDE6; --text-secondary: #A6A298; --text-muted: #6E6B63; --text-inverse: #121211; --dot-grid: #2E2E2A;
+  --bauhaus-blue: #4B7BE5; --bauhaus-yellow: #E8B23A; --bauhaus-red: #E05240; --bauhaus-charcoal: #D8D5CC; --semantic-success: #3FA36C;
+  --on-blue: #121211; --on-yellow: #121211; --on-red: #121211; --on-charcoal: #121211;
+  --yellow-text: #E8B23A; --blue-text: #7398EE; --red-text: #EC7060; --success-tint: #17291F; --red-tint: #2A1714; --yellow-tint: #2F2615; --blue-tint: #1A2440; --key-edge: #0A0A09;
+  color-scheme: dark;
+}
+
+/* Roadmap and preview backgrounds: a quiet dot matrix */
+.bauhaus-dot-grid {
+  background-color: var(--bg-surface);
+  background-image: radial-gradient(var(--dot-grid) 1px, transparent 1.2px);
+  background-size: 16px 16px;
+  background-position: 8px 8px;
+}
+
+/* Precision hardware key (Braun ET66): 1px frame, a solid 2px lower edge that depresses on press */
+.bauhaus-key {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px; min-width: 40px; padding: 0 12px;
+  font: 500 16px/1 var(--font-sans); color: var(--text-primary);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle); border-radius: var(--r-key);
+  box-shadow: 0 2px 0 var(--key-edge);
+  cursor: pointer; transition: transform .06s, box-shadow .06s, border-color .1s;
+}
+.bauhaus-key:hover:not(:disabled) { border-color: var(--text-secondary); }
+.bauhaus-key:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 0 0 var(--key-edge); }
+.bauhaus-key:focus-visible { outline: 2px solid var(--bauhaus-blue); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .bauhaus-key { transition: none; } }

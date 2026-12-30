@@ -4,20 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Deutsch-Trainer</title>
+  <script>
+    // Theme chosen with the header switch (per device); without a choice the system setting applies.
+    try { const t = localStorage.getItem('grammatik-trainer.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { /* ignore */ }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="bauhaus-tokens.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="topbar">
-    <button class="brand" id="home-link" type="button">Deutsch-Trainer</button>
+    <button class="brand" id="home-link" type="button" aria-label="Deutsch-Trainer, start page">
+      <span class="brand-mark" aria-hidden="true">ä</span><span class="brand-name">Deutsch-Trainer</span>
+    </button>
     <span class="topbar-right">
       <span class="topbar-meta" id="topbar-meta"></span>
       <span class="clock" id="clock" title="Study time today"></span>
       <span class="sync-badge" id="sync-badge"></span>
+      <button class="theme-switch" id="theme-switch" type="button" role="switch" aria-checked="false" aria-label="Dark mode">
+        <span class="ts-track"><span class="ts-knob"></span></span>
+      </button>
     </span>
   </header>
   <main id="app" class="container">
     <p class="muted">Loading…</p>
   </main>
+  <nav class="bottom-nav" id="bottom-nav" aria-label="Sections">
+    <a href="#" data-nav="">Start</a>
+    <a href="#grammatik" data-nav="#grammatik">Grammatik</a>
+    <a href="#wortschatz" data-nav="#wortschatz">Wortschatz</a>
+    <a href="#dialoge" data-nav="#dialoge">Dialoge</a>
+    <a href="#notizen" data-nav="#notizen">Notizen</a>
+  </nav>
   <script type="module" src="app.js"></script>
 </body>
 </html>
