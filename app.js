@@ -1,4 +1,4 @@
-// Deutsch-Trainer: Grammatik (data/lessons.json) and Wortschatz (data/vocab.json), scheduled with FSRS (ts-fsrs), synced via a private GitHub Gist.
+// Gefüge: Grammatik (data/lessons.json) and Wortschatz (data/vocab.json), scheduled with FSRS (ts-fsrs), synced via a private GitHub Gist.
 import { fsrs, generatorParameters, createEmptyCard, Rating } from './vendor/ts-fsrs.mjs';
 import {
   TYPES, RULE_CARD_MIN, MAX_LOGS, canon, matches, stripPunct, findSpan, validateLesson, usableQuestions,
@@ -1363,7 +1363,7 @@ function renderSyncSettings() {
   return h('div', {},
     h('p', {}, 'Free sync for phone + laptop: progress is stored in a private Gist on your GitHub account. Do this once on each device:'),
     h('ol', { class: 'small' },
-      h('li', {}, h('a', { href: 'https://github.com/settings/tokens/new?scopes=gist&description=Grammatik-Trainer%20sync', target: '_blank', rel: 'noopener' }, 'Create a GitHub token'),
+      h('li', {}, h('a', { href: 'https://github.com/settings/tokens/new?scopes=gist&description=Gef%C3%BCge%20sync', target: '_blank', rel: 'noopener' }, 'Create a GitHub token'),
         ' – only the “gist” box is ticked. Set Expiration to “No expiration” (or remember to renew it). Click “Generate token” and copy it.'),
       h('li', {}, 'Paste it here and press Connect. Use the same token on your other device.')),
     h('p', { class: 'muted small' }, 'The token can only read and write your gists – not your repositories or account. It is stored only in this browser.'),

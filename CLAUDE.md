@@ -1,5 +1,7 @@
 # Notes for Claude Code
 
+- The app is called **Gefüge** (formerly Deutsch-Trainer). Internal names keep the old spelling on purpose: localStorage keys `grammatik-trainer.*`, the Gist file `grammatik-trainer-progress.json` and the repository names. Renaming them would cut off saved progress, sync or the Pages URL.
+
 - **Start here:** the full handover (architecture, content pipeline, everything made so far, the plan and the owner's level) is `HANDOVER.md` in the private content repo (Shahr94/german-trainer-private).
 
 - Owner's standing instruction: **always fix problems you encounter** (code or content), then report what you fixed.

@@ -1,4 +1,4 @@
-# Deutsch-Trainer
+# Gefüge
 
 A personal German trainer with two parts: **Grammatik** (grammar exercises) and **Wortschatz** (vocabulary). Reviews are scheduled with FSRS (the vendored [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) library), and progress syncs between devices through a private GitHub Gist.
 
